@@ -10,8 +10,8 @@ struct InputSection: View {
             ExpandableRow(
                 icon: "mic.fill",
                 iconColor: .pink,
-                label: L("Giriş", "Input"),
-                subtitle: devices.defaultInput?.name ?? L("Yok", "None"),
+                label: L("Giriş", "Input", "Вход"),
+                subtitle: devices.defaultInput?.name ?? L("Yok", "None", "Нет"),
                 isExpanded: $isExpanded
             )
             if isExpanded {
@@ -46,7 +46,7 @@ struct InputDeviceRow: View {
                 .truncationMode(.tail)
             Spacer()
             if isCurrent {
-                Text(L("Geçerli", "Current"))
+                Text(L("Geçerli", "Current", "Текущее"))
                     .font(.caption)
                     .foregroundColor(.pink)
             }
@@ -60,8 +60,14 @@ struct InputDeviceRow: View {
             DeviceService.shared.setDefaultInput(device)
         }
         .onHover { isHovered = $0 }
-        .help(isCurrent ? L("Geçerli giriş aygıtı", "Current input device") : L("Bu mikrofona geç", "Switch to this microphone"))
-        .accessibilityLabel(isCurrent ? L("\(device.name), geçerli giriş", "\(device.name), current input") : device.name)
+        .help(isCurrent ? L("Geçerli giriş aygıtı",
+                            "Current input device",
+                            "Текущее устройство ввода") : L("Bu mikrofona geç",
+                                                                                                            "Switch to this microphone",
+                                                                                                            "Переключиться на этот микрофон"))
+        .accessibilityLabel(isCurrent ? L("\(device.name), geçerli giriş",
+                                          "\(device.name), current input",
+                                          "\(device.name), текущее устройство ввода") : device.name)
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -87,8 +93,16 @@ struct InputLevelRow: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!input.canMute)
-                .help(input.isMuted ? L("Mikrofonu aç", "Unmute microphone") : L("Mikrofonu kapat", "Mute microphone"))
-                .accessibilityLabel(input.isMuted ? L("Mikrofonu aç", "Unmute microphone") : L("Mikrofonu kapat", "Mute microphone"))
+                .help(input.isMuted ? L("Mikrofonu aç",
+                                        "Unmute microphone",
+                                        "Включить микрофон") : L("Mikrofonu kapat",
+                                                                                                      "Mute microphone",
+                                                                                                      "Выключить микрофон"))
+                .accessibilityLabel(input.isMuted ? L("Mikrofonu aç",
+                                                      "Unmute microphone",
+                                                      "Включить микрофон") : L("Mikrofonu kapat",
+                                                                                                                    "Mute microphone",
+                                                                                                                    "Выключить микрофон"))
 
                 VolumeSlider(percent: $localPercent, range: 0...100) { editing in
                     isDragging = editing
@@ -107,10 +121,12 @@ struct InputLevelRow: View {
                     // Drags, arrow keys and VoiceOver all land here; syncing from the device is no change.
                     if abs(newValue - input.volume * 100) >= 0.05 { input.setVolume(newValue / 100) }
                 }
-                .accessibilityLabel(L("Giriş düzeyi", "Input level"))
+                .accessibilityLabel(L("Giriş düzeyi", "Input level", "Уровень входа"))
                 .accessibilityValue("\(Int(localPercent.rounded()))%")
-                .help(input.canSetVolume ? L("Mikrofon giriş düzeyi", "Microphone input level")
-                                         : L("Bu aygıtın giriş düzeyi ayarlanamıyor", "This device's input level can't be changed"))
+                .help(input.canSetVolume ? L("Mikrofon giriş düzeyi", "Microphone input level", "Уровень входного сигнала микрофона")
+                                         : L("Bu aygıtın giriş düzeyi ayarlanamıyor",
+                                             "This device's input level can't be changed",
+                                             "Уровень входа этого устройства нельзя изменить"))
 
                 Text("\(Int(localPercent.rounded()))%")
                     .font(.caption)
@@ -121,7 +137,9 @@ struct InputLevelRow: View {
                     .opacity(input.canSetVolume ? 1 : 0.4)
             }
             if !input.canSetVolume {
-                Text(L("Bu aygıtın giriş düzeyi ayarlanamıyor", "This device's input level can't be changed"))
+                Text(L("Bu aygıtın giriş düzeyi ayarlanamıyor",
+                       "This device's input level can't be changed",
+                       "Уровень входа этого устройства нельзя изменить"))
                     .font(.caption2)
                     .foregroundColor(.secondary)
                     .padding(.leading, 22)

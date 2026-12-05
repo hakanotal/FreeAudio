@@ -65,10 +65,18 @@ struct ExpandableRow: View {
         .contentShape(Rectangle())
         .onTapGesture { isExpanded.toggle() }
         .onHover { isHovered = $0 }
-        .accessibilityLabel(isExpanded ? L("\(label), genişletildi", "\(label), expanded") : L("\(label), daraltıldı", "\(label), collapsed"))
-        .accessibilityHint(L("Bu bölümü genişletmek veya daraltmak için tıklayın", "Click to expand or collapse this section"))
+        .accessibilityLabel(isExpanded ? L("\(label), genişletildi",
+                                           "\(label), expanded",
+                                           "\(label), развёрнуто") : L("\(label), daraltıldı",
+                                                                                                                       "\(label), collapsed",
+                                                                                                                       "\(label), свёрнуто"))
+        .accessibilityHint(L("Bu bölümü genişletmek veya daraltmak için tıklayın",
+                             "Click to expand or collapse this section",
+                             "Нажмите, чтобы развернуть или свернуть этот раздел"))
         .accessibilityAddTraits(.isButton)
-        .help(L("Bu bölümü genişletmek veya daraltmak için tıklayın", "Click to expand or collapse this section"))
+        .help(L("Bu bölümü genişletmek veya daraltmak için tıklayın",
+                "Click to expand or collapse this section",
+                "Нажмите, чтобы развернуть или свернуть этот раздел"))
     }
 }
 
@@ -95,7 +103,7 @@ struct MenuBarView: View {
                     .padding(.vertical, 2)
 
                 // Tools section header
-                Text(L("Araçlar", "Tools"))
+                Text(L("Araçlar", "Tools", "Инструменты"))
                     .font(.caption2)
                     .fontWeight(.semibold)
                     .foregroundColor(.secondary)
@@ -113,7 +121,7 @@ struct MenuBarView: View {
                 ExpandableRow(
                     icon: "gearshape.fill",
                     iconColor: .gray,
-                    label: L("Ayarlar", "Settings"),
+                    label: L("Ayarlar", "Settings", "Настройки"),
                     isExpanded: $showSettings
                 )
 
@@ -156,7 +164,7 @@ struct MenuBarView: View {
                 HStack(spacing: 3) {
                     Image(systemName: "xmark")
                         .accessibilityHidden(true)
-                    Text(L("Çıkış", "Quit"))
+                    Text(L("Çıkış", "Quit", "Выйти"))
                 }
                 .font(.body)
                 .padding(.horizontal, 8)
@@ -168,7 +176,7 @@ struct MenuBarView: View {
             .buttonStyle(.plain)
             .foregroundColor(quitHovered ? .red : .secondary)
             .onHover { quitHovered = $0 }
-            .help(L("FreeAudio'den çık", "Quit FreeAudio"))
+            .help(L("FreeAudio'den çık", "Quit FreeAudio", "Выйти из FreeAudio"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -224,17 +232,19 @@ private struct UpdateBanner: View {
                         .scaleEffect(0.5)
                         .frame(width: 16, height: 16)
                 } else {
-                    Button(L("Görüntüle", "View")) { updates.openReleasePage() }
+                    Button(L("Görüntüle", "View", "Посмотреть")) { updates.openReleasePage() }
                         .buttonStyle(.plain)
                         .font(.caption)
                         .foregroundColor(.blue)
-                        .help(L("Sürüm notlarını aç", "Open the release notes"))
+                        .help(L("Sürüm notlarını aç", "Open the release notes", "Открыть заметки о выпуске"))
                     if updates.canInstall {
-                        Button(L("Güncelle", "Update")) { Task { await updates.installUpdate() } }
+                        Button(L("Güncelle", "Update", "Обновить")) { Task { await updates.installUpdate() } }
                             .buttonStyle(.borderedProminent)
                             .tint(.green)
                             .controlSize(.small)
-                            .help(L("İndir, kur ve FreeAudio'yu yeniden başlat", "Download, install and restart FreeAudio"))
+                            .help(L("İndir, kur ve FreeAudio'yu yeniden başlat",
+                                    "Download, install and restart FreeAudio",
+                                    "Скачать, установить и перезапустить FreeAudio"))
                     }
                 }
             }
@@ -255,9 +265,9 @@ private struct UpdateBanner: View {
 
     private var statusText: String {
         switch updates.installState {
-        case .downloading: return L("v\(version) indiriliyor…", "Downloading v\(version)…")
-        case .installing: return L("v\(version) kuruluyor…", "Installing v\(version)…")
-        case .idle, .failed: return L("Yeni sürüm v\(version) mevcut", "New version v\(version) available")
+        case .downloading: return L("v\(version) indiriliyor…", "Downloading v\(version)…", "Скачивание v\(version)…")
+        case .installing: return L("v\(version) kuruluyor…", "Installing v\(version)…", "Установка v\(version)…")
+        case .idle, .failed: return L("Yeni sürüm v\(version) mevcut", "New version v\(version) available", "Доступна новая версия v\(version)")
         }
     }
 }
@@ -273,7 +283,7 @@ struct SettingsView: View {
             HStack(spacing: 6) {
                 MenuItemIcon(systemName: "globe", color: .indigo)
                     .accessibilityHidden(true)
-                Text(L("Dil", "Language"))
+                Text(L("Dil", "Language", "Язык"))
                     .font(.body)
                 Spacer(minLength: 8)
                 Picker("", selection: Binding(
@@ -282,6 +292,7 @@ struct SettingsView: View {
                 )) {
                     Text(verbatim: "Türkçe").tag(AppLanguage.tr)
                     Text(verbatim: "English").tag(AppLanguage.en)
+                    Text(verbatim: "Русский").tag(AppLanguage.ru)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -289,7 +300,7 @@ struct SettingsView: View {
                 .fixedSize()
             }
             .padding(.horizontal, 12)
-            .help(L("Arayüz dili", "Interface language"))
+            .help(L("Arayüz dili", "Interface language", "Язык интерфейса"))
 
             // Launch at login
             Toggle(isOn: Binding(
@@ -306,7 +317,7 @@ struct SettingsView: View {
                 HStack(spacing: 6) {
                     MenuItemIcon(systemName: "power", color: .green)
                         .accessibilityHidden(true)
-                    Text(L("Girişte otomatik başlat", "Launch at login"))
+                    Text(L("Girişte otomatik başlat", "Launch at login", "Запускать при входе в систему"))
                         .font(.body)
                     Spacer(minLength: 8)
                 }
@@ -314,7 +325,9 @@ struct SettingsView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .padding(.horizontal, 12)
-            .help(L("Oturum açıldığında FreeAudio'i otomatik başlat", "Start FreeAudio automatically at login"))
+            .help(L("Oturum açıldığında FreeAudio'i otomatik başlat",
+                    "Start FreeAudio automatically at login",
+                    "Запускать FreeAudio автоматически при входе в систему"))
 
             // First-launch hint: suggest enabling launch at login
             if !settings.launchAtLoginPrompted {
@@ -323,11 +336,11 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                         .frame(width: 16)
                         .accessibilityHidden(true)
-                    Text(L("Girişte otomatik başlatma önerilir", "Launch at login is recommended"))
+                    Text(L("Girişte otomatik başlatma önerilir", "Launch at login is recommended", "Рекомендуется запускать при входе в систему"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                     Spacer()
-                    Button(L("Anladım", "Got it")) {
+                    Button(L("Anladım", "Got it", "Понятно")) {
                         settings.launchAtLoginPrompted = true
                     }
                     .buttonStyle(.borderless)
@@ -346,7 +359,7 @@ struct SettingsView: View {
                 HStack(spacing: 6) {
                     MenuItemIcon(systemName: "arrow.clockwise.circle", color: .blue)
                         .accessibilityHidden(true)
-                    Text(L("Güncellemeleri otomatik denetle", "Check for updates automatically"))
+                    Text(L("Güncellemeleri otomatik denetle", "Check for updates automatically", "Проверять обновления"))
                         .font(.body)
                     Spacer(minLength: 8)
                 }
@@ -355,7 +368,8 @@ struct SettingsView: View {
             .controlSize(.small)
             .padding(.horizontal, 12)
             .help(L("Açılışta ve birkaç saatte bir yeni sürüm olup olmadığını denetle",
-                    "Check for a new version at launch and every few hours"))
+                    "Check for a new version at launch and every few hours",
+                    "Проверять наличие новой версии при запуске и раз в несколько часов"))
 
             AudioSettingsRows()
         }

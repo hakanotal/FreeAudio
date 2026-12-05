@@ -4,6 +4,10 @@ All notable changes to FreeAudio are documented here.
 
 ---
 
+## v2.3 (2026-12-06)
+
+- **Russian UI:** the panel is now available in Russian as well as Turkish and English (Settings → Language). On the first launch FreeAudio follows the language set in macOS, so a Russian system starts in Russian; the choice is remembered from then on
+
 ## v2.2 (2026-11-08)
 
 - **One-click updates:** when a new version is out, the panel shows "New version available" with **Update**. FreeAudio downloads it, checks its checksum and that it is signed with FreeAudio's certificate, replaces itself and restarts, with no DMG to open and no Gatekeeper prompt. It checks at launch and every few hours while it runs (Settings → "Check for updates automatically"). Updating from v2.1 or earlier is a manual install one last time

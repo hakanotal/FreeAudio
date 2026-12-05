@@ -1,6 +1,6 @@
 # FreeAudio
 
-Free, open-source SoundSource alternative: a macOS menu bar app for per-app volume and mute, output device control, software volume for outputs without hardware volume (HDMI/DisplayPort), and later per-app routing, EQ and profiles. UI in Turkish and English. Sibling of [FreeDisplay](https://github.com/hakanotal/FreeDisplay); same know-how, same visual style.
+Free, open-source SoundSource alternative: a macOS menu bar app for per-app volume and mute, output device control, software volume for outputs without hardware volume (HDMI/DisplayPort), and later per-app routing, EQ and profiles. UI in Turkish, English and Russian. Sibling of [FreeDisplay](https://github.com/hakanotal/FreeDisplay); same know-how, same visual style.
 
 **Status:** v2.0 = Phases 0–5 of [docs/ROADMAP.md](docs/ROADMAP.md) (per-app volume, output control, robustness, software volume and volume keys, per-app routing, input device/level, reworked sliders, hidden apps) plus a full review pass; per-app EQ and profiles are out of scope (keep FreeAudio simple). **Start with the roadmap**: decisions, engine design, spikes, phases with acceptance checks. [docs/FREEAUDIO_BRIEF.md](docs/FREEAUDIO_BRIEF.md) keeps the background (Core Audio process taps, style guide); where the two differ, the roadmap wins.
 
@@ -26,7 +26,7 @@ Unit tests cover pure logic only (`FreeAudio/Core`, compiled into both the app a
 ## Language
 
 - Code, comments, commit messages and docs: **English**.
-- User-facing strings: inline Turkish/English pairs via `L("Türkçe", "English")` (defined in `SettingsService.swift`). Never hard-code a single-language UI string.
+- User-facing strings: inline Turkish/English/Russian triples via `L("Türkçe", "English", "Русский")` (defined in `SettingsService.swift`). The third argument is required, so a new string can't ship in two languages only. Never hard-code a single-language UI string.
 
 ## Rules
 

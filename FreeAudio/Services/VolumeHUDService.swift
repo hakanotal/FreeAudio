@@ -108,7 +108,9 @@ struct VolumeHUDView: View {
         .frame(width: 280, height: 64)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(muted ? L("\(deviceName) sessiz", "\(deviceName) muted")
-                                  : L("\(deviceName) ses düzeyi %\(Int((volume * 100).rounded()))", "\(deviceName) volume \(Int((volume * 100).rounded())) percent"))
+        .accessibilityLabel(muted ? L("\(deviceName) sessiz", "\(deviceName) muted", "\(deviceName): звук выключен")
+                                  : L("\(deviceName) ses düzeyi %\(Int((volume * 100).rounded()))",
+                                      "\(deviceName) volume \(Int((volume * 100).rounded())) percent",
+                                      "Громкость \(deviceName): \(Int((volume * 100).rounded()))%"))
     }
 }
