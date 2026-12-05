@@ -114,7 +114,7 @@ API names below were checked against the macOS SDK headers on the build machine 
 
 ### Permissions
 
-- Add `NSAudioCaptureUsageDescription` to the Info.plist, in Turkish and English the way the app's other strings are. Xcode has no `INFOPLIST_KEY_` for it, so add it to the Info.plist template in `scripts/build-app-clt.sh` and to `project.yml` (as an `info:` plist section or an Info.plist file).
+- Add `NSAudioCaptureUsageDescription` to the Info.plist, in Turkish, English and Russian the way the app's other strings are. Xcode has no `INFOPLIST_KEY_` for it, so add it to the Info.plist template in `scripts/build-app-clt.sh` and to `project.yml` (as an `info:` plist section or an Info.plist file).
 - On first tap creation macOS shows the **"System Audio Recording Only"** permission prompt. It is managed under *System Settings → Privacy & Security → Screen & System Audio Recording*.
 - There is no public API to check or request this permission in advance. AudioCap uses private TCC calls; the user approved `TCCAccessPreflight`/`TCCAccessRequest` (2026-10-06), loaded with `dlsym`. Keep these fallbacks for when it is missing:
   - treat tap creation errors as "no permission";
@@ -146,7 +146,7 @@ API names below were checked against the macOS SDK headers on the build machine 
 | `App/FreeAudioApp.swift` | `MenuBarExtra(.window)` scene with `.windowResizability(.contentSize)`. Change the menu bar symbol (e.g. `speaker.wave.2.fill`). |
 | `App/AppDelegate.swift` | Single-instance check, launchd hand-off (waits for the replaced instance), sleep/wake observers. Owns the main manager. Replace `DisplayManager` with `AudioManager`. |
 | `Services/LaunchService.swift` | Launch at login through a per-user launchd agent with crash restart. Use as is. |
-| `Services/SettingsService.swift` | `L("Türkçe", "English")`, `LanguageStore`, JSON persistence, versioned migration pattern. Remove the display members and FreeDisplay's `migrateLegacyDefaults` body. |
+| `Services/SettingsService.swift` | `L("Türkçe", "English", "Русский")`, `LanguageStore`, JSON persistence, versioned migration pattern. Remove the display members and FreeDisplay's `migrateLegacyDefaults` body. |
 | `Services/UpdateService.swift` | GitHub release check. Use as is once the repo exists. |
 | `Services/CGHelpers.swift` | `runWithTimeout` for blocking system calls. Rename if it becomes HAL-specific. |
 | `Services/BrightnessKeyService.swift` | Becomes `VolumeKeyService`. Same event tap and NX media-key decoding, with `NX_KEYTYPE_SOUND_UP = 0`, `NX_KEYTYPE_SOUND_DOWN = 1`, `NX_KEYTYPE_MUTE = 7`. Consume keys only when FreeAudio must handle them (software-volume device); otherwise pass through. |
@@ -196,7 +196,7 @@ See `docs/reference/FreeDisplay-Screenshot-1.png` to `-3.png` and the code in `V
 
 **Footer.** Pinned below the scroll area: "FreeAudio vX.Y" in `.caption`, medium weight, secondary colour, and a Quit button (`xmark` plus "Quit") that turns red on hover.
 
-**Language.** Every visible string goes through `L("Türkçe", "English")`. Turkish is the default. Every control gets `.help(...)` and an accessibility label, as in FreeDisplay.
+**Language.** Every visible string goes through `L("Türkçe", "English", "Русский")`. The first launch follows the system language; Turkish is the fallback. Every control gets `.help(...)` and an accessibility label, as in FreeDisplay.
 
 **Proposed main panel:**
 
@@ -281,7 +281,7 @@ Test on real hardware after each phase. There is no automated test suite. Build 
 
 ## 8. Rules carried over
 
-- Every UI string goes through `L("Türkçe", "English")`.
+- Every UI string goes through `L("Türkçe", "English", "Русский")`.
 - Views never call Core Audio directly; they go through a service.
 - The IOProc is real-time code: no allocation, locks, logging or `@MainActor` hops.
 - Persist per app by bundle ID and per device by device UID.

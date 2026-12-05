@@ -13,10 +13,10 @@ struct AudioSettingsRows: View {
 
     private var permissionText: (String, Color) {
         switch permission.status {
-        case .authorized: return (L("İzin verildi", "Granted"), .green)
-        case .denied: return (L("Reddedildi", "Denied"), .red)
-        case .notDetermined: return (L("Henüz sorulmadı", "Not asked yet"), .secondary)
-        case .unavailable: return (L("Bilinmiyor", "Unknown"), .secondary)
+        case .authorized: return (L("İzin verildi", "Granted", "Разрешено"), .green)
+        case .denied: return (L("Reddedildi", "Denied", "Запрещено"), .red)
+        case .notDetermined: return (L("Henüz sorulmadı", "Not asked yet", "Ещё не запрашивалось"), .secondary)
+        case .unavailable: return (L("Bilinmiyor", "Unknown", "Неизвестно"), .secondary)
         }
     }
 
@@ -26,35 +26,36 @@ struct AudioSettingsRows: View {
             HStack(spacing: 6) {
                 MenuItemIcon(systemName: "waveform.badge.mic", color: .orange)
                     .accessibilityHidden(true)
-                Text(L("Sistem sesi kaydı", "System audio recording"))
+                Text(L("Sistem sesi kaydı", "System audio recording", "Запись системного звука"))
                     .font(.body)
                 Spacer(minLength: 8)
                 Text(permissionText.0)
                     .font(.caption)
                     .foregroundColor(permissionText.1)
                 if permission.status == .denied || permission.status == .notDetermined {
-                    Button(L("Aç", "Open")) { PermissionService.shared.openSystemSettings() }
+                    Button(L("Aç", "Open", "Открыть")) { PermissionService.shared.openSystemSettings() }
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
             }
             .padding(.horizontal, 12)
             .help(L("Uygulama ses düzeyleri için gerekir. Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı altında yönetilir.",
-                    "Needed for per-app volume. Managed under Privacy & Security → Screen & System Audio Recording."))
+                    "Needed for per-app volume. Managed under Privacy & Security → Screen & System Audio Recording.",
+                    "Нужно для управления громкостью приложений. Настраивается в разделе «Конфиденциальность и безопасность» → «Запись экрана и системного звука»."))
 
             // Volume keys (only relevant with a software-volume output)
             if devices.outputDevices.contains(where: { !$0.hasHardwareVolume || settings.deviceSetting(for: $0.uid).forceSoftware }) {
                 HStack(spacing: 6) {
                     MenuItemIcon(systemName: "keyboard", color: .blue)
                         .accessibilityHidden(true)
-                    Text(L("Ses tuşları", "Volume keys"))
+                    Text(L("Ses tuşları", "Volume keys", "Клавиши громкости"))
                         .font(.body)
                     Spacer(minLength: 8)
-                    Text(keysReady ? L("Hazır", "Ready") : L("İzin gerekli", "Needs permission"))
+                    Text(keysReady ? L("Hazır", "Ready", "Готово") : L("İzin gerekli", "Needs permission", "Нужно разрешение"))
                         .font(.caption)
                         .foregroundColor(keysReady ? .green : .orange)
                     if !keysReady {
-                        Button(L("Aç", "Open")) {
+                        Button(L("Aç", "Open", "Открыть")) {
                             keys.openPermissionSettings()
                             keysTrusted = VolumeKeyService.isTrusted
                         }
@@ -64,7 +65,8 @@ struct AudioSettingsRows: View {
                 }
                 .padding(.horizontal, 12)
                 .help(L("Yazılım ses düzeyli bir çıkışta (ör. HDMI monitör) ses tuşlarını FreeAudio yönetir. Bunun için \(VolumeKeyService.permissionSettingsPath) altında izin gerekir.",
-                        "On an output with software volume (e.g. an HDMI monitor) FreeAudio handles the volume keys. This needs permission under \(VolumeKeyService.permissionSettingsPath)."))
+                        "On an output with software volume (e.g. an HDMI monitor) FreeAudio handles the volume keys. This needs permission under \(VolumeKeyService.permissionSettingsPath).",
+                        "На выходе с программной громкостью (например, HDMI-монитор) клавишами громкости управляет FreeAudio. Для этого нужно разрешение в разделе \(VolumeKeyService.permissionSettingsPath)."))
                 .onAppear { keysTrusted = VolumeKeyService.isTrusted }
                 .onChange(of: keys.isTapActive) { keysTrusted = VolumeKeyService.isTrusted }
             }
@@ -73,7 +75,7 @@ struct AudioSettingsRows: View {
             HStack(spacing: 6) {
                 MenuItemIcon(systemName: "slider.horizontal.3", color: .purple)
                     .accessibilityHidden(true)
-                Text(L("Kayıtlı uygulama ayarları", "Saved app settings"))
+                Text(L("Kayıtlı uygulama ayarları", "Saved app settings", "Сохранённые настройки приложений"))
                     .font(.body)
                 Spacer(minLength: 8)
                 Text("\(settings.appSettings.count)")
@@ -92,7 +94,9 @@ struct AudioSettingsRows: View {
             .onTapGesture {
                 showSaved.toggle()
             }
-            .help(L("Varsayılandan farklı ayarı olan uygulamalar", "Apps whose settings differ from default"))
+            .help(L("Varsayılandan farklı ayarı olan uygulamalar",
+                    "Apps whose settings differ from default",
+                    "Приложения с настройками, отличными от значений по умолчанию"))
             .accessibilityAddTraits(.isButton)
 
             if showSaved {
@@ -105,16 +109,17 @@ struct AudioSettingsRows: View {
             HStack(spacing: 6) {
                 MenuItemIcon(systemName: "arrow.triangle.2.circlepath", color: .gray)
                     .accessibilityHidden(true)
-                Text(L("Ses motoru", "Audio engine"))
+                Text(L("Ses motoru", "Audio engine", "Звуковой движок"))
                     .font(.body)
                 Spacer(minLength: 8)
-                Button(L("Yeniden başlat", "Restart")) { TapService.shared.restartAll() }
+                Button(L("Yeniden başlat", "Restart", "Перезапустить")) { TapService.shared.restartAll() }
                     .buttonStyle(.borderless)
                     .font(.caption)
             }
             .padding(.horizontal, 12)
             .help(L("Tüm uygulama dokunuşlarını kaldırıp yeniden kurar. Bir uygulamanın sesi takılırsa kullanın.",
-                    "Removes and rebuilds every app tap. Use it if an app's audio gets stuck."))
+                    "Removes and rebuilds every app tap. Use it if an app's audio gets stuck.",
+                    "Удаляет и заново создаёт все захваты звука приложений. Используйте, если звук приложения завис."))
         }
     }
 }
@@ -125,7 +130,7 @@ struct SavedAppSettingsList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if settings.appSettings.isEmpty {
-                Text(L("Tüm uygulamalar varsayılan ayarda", "All apps are at default settings"))
+                Text(L("Tüm uygulamalar varsayılan ayarda", "All apps are at default settings", "Все приложения с настройками по умолчанию"))
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 12)
@@ -137,7 +142,7 @@ struct SavedAppSettingsList: View {
                 }
                 HStack {
                     Spacer()
-                    Button(L("Tümünü sıfırla", "Reset all")) { settings.resetAllAppSettings() }
+                    Button(L("Tümünü sıfırla", "Reset all", "Сбросить все")) { settings.resetAllAppSettings() }
                         .buttonStyle(.borderless)
                         .font(.caption)
                         .foregroundColor(.red)
@@ -156,8 +161,8 @@ struct SavedAppSettingRow: View {
 
     private var summary: String {
         var parts = ["\(Int(setting.level.rounded()))%"]
-        if setting.muted { parts.append(L("sessiz", "muted")) }
-        if setting.outputDeviceUID != nil { parts.append("→ " + (setting.outputDeviceName ?? L("aygıt", "device"))) }
+        if setting.muted { parts.append(L("sessiz", "muted", "без звука")) }
+        if setting.outputDeviceUID != nil { parts.append("→ " + (setting.outputDeviceName ?? L("aygıt", "device", "устройство"))) }
         return parts.joined(separator: " · ")
     }
 
@@ -179,8 +184,10 @@ struct SavedAppSettingRow: View {
             }
             .buttonStyle(.plain)
             .foregroundColor(isHovered ? .primary : .secondary)
-            .help(L("Varsayılana döndür", "Reset to default"))
-            .accessibilityLabel(L("\(setting.name ?? key) ayarını sıfırla", "Reset \(setting.name ?? key)"))
+            .help(L("Varsayılana döndür", "Reset to default", "Сбросить к значению по умолчанию"))
+            .accessibilityLabel(L("\(setting.name ?? key) ayarını sıfırla",
+                                  "Reset \(setting.name ?? key)",
+                                  "Сбросить настройки \(setting.name ?? key)"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 2)

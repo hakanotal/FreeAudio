@@ -13,7 +13,7 @@ struct AppListSection: View {
         let shownApps = appAudio.apps.filter { !hiddenIDs.contains($0.id) }
         let hiddenApps = appAudio.apps.filter { hiddenIDs.contains($0.id) }
         VStack(alignment: .leading, spacing: 0) {
-            Text(L("Uygulamalar", "Apps"))
+            Text(L("Uygulamalar", "Apps", "Приложения"))
                 .font(.caption2)
                 .fontWeight(.semibold)
                 .foregroundColor(.secondary)
@@ -25,15 +25,17 @@ struct AppListSection: View {
                 NoticeRow(
                     icon: "lock.fill", color: .orange,
                     text: L("Uygulama ses düzeyleri için Sistem Sesi Kaydı izni gerekli.",
-                            "Per-app volume needs System Audio Recording permission."),
-                    buttonTitle: L("Ayarları Aç", "Open Settings")
+                            "Per-app volume needs System Audio Recording permission.",
+                            "Для управления громкостью приложений нужно разрешение «Запись системного звука»."),
+                    buttonTitle: L("Ayarları Aç", "Open Settings", "Открыть настройки")
                 ) { PermissionService.shared.openSystemSettings() }
             } else if taps.state == .stuck {
                 NoticeRow(
                     icon: "exclamationmark.triangle.fill", color: .orange,
                     text: L("Ses motoru yanıt vermiyor. Başka bir ses uygulaması çakışıyor olabilir.",
-                            "The audio engine isn't responding. Another audio app may be interfering."),
-                    buttonTitle: L("Yeniden Başlat", "Restart")
+                            "The audio engine isn't responding. Another audio app may be interfering.",
+                            "Звуковой движок не отвечает. Возможно, мешает другое приложение для работы со звуком."),
+                    buttonTitle: L("Yeniden Başlat", "Restart", "Перезапустить")
                 ) { TapService.shared.restartAll() }
             }
 
@@ -41,13 +43,16 @@ struct AppListSection: View {
                 NoticeRow(
                     icon: "exclamationmark.triangle.fill", color: .yellow,
                     text: L("\(taps.conflictingApps.joined(separator: ", ")) çalışıyor; uygulama ses düzeyleriyle çakışabilir.",
-                            "\(taps.conflictingApps.joined(separator: ", ")) is running and may interfere with per-app volume."),
-                    buttonTitle: L("Yeniden Başlat", "Restart")
+                            "\(taps.conflictingApps.joined(separator: ", ")) is running and may interfere with per-app volume.",
+                            "Запущено: \(taps.conflictingApps.joined(separator: ", ")); это может мешать управлению громкостью приложений."),
+                    buttonTitle: L("Yeniden Başlat", "Restart", "Перезапустить")
                 ) { TapService.shared.restartAll() }
             }
 
             if appAudio.apps.isEmpty {
-                Text(L("Ses çalabilecek açık uygulama yok", "No open apps that play sound"))
+                Text(L("Ses çalabilecek açık uygulama yok",
+                       "No open apps that play sound",
+                       "Нет открытых приложений, которые могут воспроизводить звук"))
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 12)
@@ -57,7 +62,7 @@ struct AppListSection: View {
                     row(for: app, isHidden: false)
                 }
                 if shownApps.isEmpty {
-                    Text(L("Tüm açık uygulamalar gizli", "All open apps are hidden"))
+                    Text(L("Tüm açık uygulamalar gizli", "All open apps are hidden", "Все открытые приложения скрыты"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 12)
@@ -117,7 +122,7 @@ struct HiddenAppsRow: View {
                 .foregroundColor(.secondary)
                 .frame(width: 20)
                 .accessibilityHidden(true)
-            Text(L("Gizli uygulamalar (\(count))", "Hidden apps (\(count))"))
+            Text(L("Gizli uygulamalar (\(count))", "Hidden apps (\(count))", "Скрытые приложения (\(count))"))
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
@@ -136,8 +141,10 @@ struct HiddenAppsRow: View {
             isExpanded.toggle()
         }
         .onHover { isHovered = $0 }
-        .help(L("Gizlediğiniz uygulamalar; ayarları uygulanmaya devam eder", "Apps you've hidden; their settings still apply"))
-        .accessibilityLabel(L("Gizli uygulamalar, \(count)", "Hidden apps, \(count)"))
+        .help(L("Gizlediğiniz uygulamalar; ayarları uygulanmaya devam eder",
+                "Apps you've hidden; their settings still apply",
+                "Скрытые вами приложения; их настройки продолжают действовать"))
+        .accessibilityLabel(L("Gizli uygulamalar, \(count)", "Hidden apps, \(count)", "Скрытые приложения, \(count)"))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -212,17 +219,19 @@ struct AppVolumeRow: View, Equatable {
                         Image(systemName: "waveform")
                             .font(.caption2)
                             .foregroundColor(.accentColor)
-                            .help(L("Ses çalıyor", "Playing audio"))
-                            .accessibilityLabel(L("Ses çalıyor", "Playing audio"))
+                            .help(L("Ses çalıyor", "Playing audio", "Воспроизводит звук"))
+                            .accessibilityLabel(L("Ses çalıyor", "Playing audio", "Воспроизводит звук"))
                     }
                     if let routedOutput {
                         let name = routedOutput.name
                         Image(systemName: routedOutput.symbolName)
                             .font(.caption2)
                             .foregroundColor(routedOutput.isConnected ? .blue : .secondary)
-                            .help(routedOutput.isConnected ? L("Çıkış: \(name)", "Output: \(name)")
-                                                           : L("Çıkış: \(name) (bağlı değil, sistem varsayılanı kullanılıyor)", "Output: \(name) (not connected, using the system default)"))
-                            .accessibilityLabel(L("Çıkış: \(name)", "Output: \(name)"))
+                            .help(routedOutput.isConnected ? L("Çıkış: \(name)", "Output: \(name)", "Выход: \(name)")
+                                                           : L("Çıkış: \(name) (bağlı değil, sistem varsayılanı kullanılıyor)",
+                                                               "Output: \(name) (not connected, using the system default)",
+                                                               "Выход: \(name) (не подключено, используется системное устройство по умолчанию)"))
+                            .accessibilityLabel(L("Çıkış: \(name)", "Output: \(name)", "Выход: \(name)"))
                     }
                     Spacer(minLength: 4)
                 }
@@ -230,7 +239,7 @@ struct AppVolumeRow: View, Equatable {
                 .onTapGesture {
                     isExpanded.toggle()
                 }
-                .help(L("Ayrıntılar için tıklayın", "Click for details"))
+                .help(L("Ayrıntılar için tıklayın", "Click for details", "Нажмите, чтобы открыть подробности"))
 
                 // Hide/Show and Reset appear while the pointer is over the row.
                 if isHovered {
@@ -247,8 +256,12 @@ struct AppVolumeRow: View, Equatable {
                         .frame(width: 16)
                 }
                 .buttonStyle(.plain)
-                .help(setting.muted ? L("\(app.name) sesini aç", "Unmute \(app.name)") : L("\(app.name) sesini kapat", "Mute \(app.name)"))
-                .accessibilityLabel(setting.muted ? L("Sesi aç", "Unmute") : L("Sesi kapat", "Mute"))
+                .help(setting.muted ? L("\(app.name) sesini aç",
+                                        "Unmute \(app.name)",
+                                        "Включить звук \(app.name)") : L("\(app.name) sesini kapat",
+                                                                                                                        "Mute \(app.name)",
+                                                                                                                        "Выключить звук \(app.name)"))
+                .accessibilityLabel(setting.muted ? L("Sesi aç", "Unmute", "Включить звук") : L("Sesi kapat", "Mute", "Выключить звук"))
 
                 VolumeSlider(percent: $localLevel, range: 0...VolumeCurve.maxAppPercent, neutralValue: 100) { editing in
                     isDragging = editing
@@ -270,10 +283,11 @@ struct AppVolumeRow: View, Equatable {
                     // its own value, which is no change.
                     if abs(newValue - setting.level) >= 0.05 { commit(newValue) }
                 }
-                .accessibilityLabel(L("\(app.name) ses düzeyi", "\(app.name) volume"))
+                .accessibilityLabel(L("\(app.name) ses düzeyi", "\(app.name) volume", "Громкость \(app.name)"))
                 .accessibilityValue("\(Int(localLevel.rounded()))%")
                 .help(L("\(app.name) ses düzeyi: %100 değişmeden, %200'e kadar yükseltir",
-                        "\(app.name) volume: 100% is unchanged, up to 200% boosts it"))
+                        "\(app.name) volume: 100% is unchanged, up to 200% boosts it",
+                        "Громкость \(app.name): 100% — без изменений, до 200% — усиление"))
 
                 Text("\(Int(localLevel.rounded()))%")
                     .font(.caption)
@@ -303,12 +317,12 @@ struct AppVolumeRow: View, Equatable {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(app.bundleID ?? app.name, forType: .string)
             } label: {
-                Label(L("Paket kimliğini kopyala", "Copy Bundle ID"), systemImage: "doc.on.doc")
+                Label(L("Paket kimliğini kopyala", "Copy Bundle ID", "Скопировать Bundle ID"), systemImage: "doc.on.doc")
             }
             Button {
                 SettingsService.shared.resetAppSetting(app.id)
             } label: {
-                Label(L("Varsayılana döndür", "Reset to Default"), systemImage: "arrow.counterclockwise")
+                Label(L("Varsayılana döndür", "Reset to Default", "Сбросить к значению по умолчанию"), systemImage: "arrow.counterclockwise")
             }
             .disabled(setting.isDefault)
             Divider()
@@ -316,13 +330,13 @@ struct AppVolumeRow: View, Equatable {
                 Button {
                     SettingsService.shared.setHidden(false, app: app.id)
                 } label: {
-                    Label(L("Göster", "Show"), systemImage: "eye")
+                    Label(L("Göster", "Show", "Показать"), systemImage: "eye")
                 }
             } else {
                 Button {
                     SettingsService.shared.setHidden(true, app: app.id)
                 } label: {
-                    Label(L("Gizle", "Hide"), systemImage: "eye.slash")
+                    Label(L("Gizle", "Hide", "Скрыть"), systemImage: "eye.slash")
                 }
             }
         }
@@ -350,13 +364,17 @@ struct AppRowActions: View {
         HStack(spacing: 4) {
             if !isDefault {
                 RowIconButton(systemName: "arrow.counterclockwise",
-                              help: L("Varsayılana döndür (%100, sessiz değil, sistem çıkışı)", "Reset to default (100%, unmuted, system output)")) {
+                              help: L("Varsayılana döndür (%100, sessiz değil, sistem çıkışı)",
+                                      "Reset to default (100%, unmuted, system output)",
+                                      "Сбросить к значениям по умолчанию (100%, без немого режима, системный выход)")) {
                     SettingsService.shared.resetAppSetting(app.id)
                 }
             }
             RowIconButton(systemName: isHidden ? "eye" : "eye.slash",
-                          help: isHidden ? L("Listede göster", "Show in the list")
-                                         : L("Listeden gizle (ayarları uygulanmaya devam eder)", "Hide from the list (its settings still apply)")) {
+                          help: isHidden ? L("Listede göster", "Show in the list", "Показать в списке")
+                                         : L("Listeden gizle (ayarları uygulanmaya devam eder)",
+                                             "Hide from the list (its settings still apply)",
+                                             "Скрыть в списке (настройки продолжают действовать)")) {
                 SettingsService.shared.setHidden(!isHidden, app: app.id)
             }
         }
@@ -402,25 +420,35 @@ struct AppDetailView: View {
 
     private var status: (text: String, color: Color) {
         if taps.failedKeys.contains(app.id) {
-            return (L("Ses yakalanamadı; birazdan yeniden denenecek", "Couldn't capture audio; will retry shortly"), .orange)
+            return (L("Ses yakalanamadı; birazdan yeniden denenecek",
+                      "Couldn't capture audio; will retry shortly",
+                      "Не удалось захватить звук; скоро будет новая попытка"), .orange)
         }
         if setting.isDefault {
-            return (L("Varsayılan: FreeAudio bu uygulamaya dokunmuyor", "Default: FreeAudio leaves this app alone"), .secondary)
+            return (L("Varsayılan: FreeAudio bu uygulamaya dokunmuyor",
+                      "Default: FreeAudio leaves this app alone",
+                      "По умолчанию: FreeAudio не вмешивается в звук этого приложения"), .secondary)
         }
         if routedDeviceMissing {
-            let name = setting.outputDeviceName ?? L("Seçilen aygıt", "The chosen device")
-            return (L("\(name) bağlı değil; sistem varsayılanından çalıyor", "\(name) isn't connected; playing on the system default"), .orange)
+            let name = setting.outputDeviceName ?? L("Seçilen aygıt", "The chosen device", "Выбранное устройство")
+            return (L("\(name) bağlı değil; sistem varsayılanından çalıyor",
+                      "\(name) isn't connected; playing on the system default",
+                      "\(name) не подключено; звук идёт на системное устройство по умолчанию"), .orange)
         }
         if taps.activeKeys.contains(app.id) {
-            return (setting.muted ? L("Sessize alındı", "Muted") : L("Ses FreeAudio üzerinden ayarlanıyor", "Volume is controlled by FreeAudio"), .green)
+            return (setting.muted ? L("Sessize alındı",
+                                      "Muted",
+                                      "Без звука") : L("Ses FreeAudio üzerinden ayarlanıyor",
+                                                                                  "Volume is controlled by FreeAudio",
+                                                                                  "Громкость регулируется через FreeAudio"), .green)
         }
-        return (L("Bekliyor", "Waiting"), .secondary)
+        return (L("Bekliyor", "Waiting", "Ожидание"), .secondary)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(L("Çıkış", "Output"))
+                Text(L("Çıkış", "Output", "Выход"))
                     .font(.caption)
                 Spacer(minLength: 8)
                 Picker("", selection: Binding<String>(
@@ -433,13 +461,15 @@ struct AppDetailView: View {
                         }
                     }
                 )) {
-                    Text(L("Sistem varsayılanı", "System default")).tag("")
+                    Text(L("Sistem varsayılanı", "System default", "По умолчанию")).tag("")
                     Divider()
                     ForEach(devices.outputDevices) { device in
                         Text(device.name).tag(device.uid)
                     }
                     if routedDeviceMissing, let uid = setting.outputDeviceUID {
-                        Text(L("\(setting.outputDeviceName ?? uid) (bağlı değil)", "\(setting.outputDeviceName ?? uid) (not connected)")).tag(uid)
+                        Text(L("\(setting.outputDeviceName ?? uid) (bağlı değil)",
+                               "\(setting.outputDeviceName ?? uid) (not connected)",
+                               "\(setting.outputDeviceName ?? uid) (не подключено)")).tag(uid)
                     }
                 }
                 .pickerStyle(.menu)
@@ -447,7 +477,8 @@ struct AppDetailView: View {
                 .controlSize(.small)
                 .fixedSize()
                 .help(L("Bu uygulamanın sesini başka bir çıkışa gönderin; aygıt bağlı değilken sistem varsayılanı kullanılır",
-                        "Send this app's audio to another output; while that device isn't connected the system default is used"))
+                        "Send this app's audio to another output; while that device isn't connected the system default is used",
+                        "Направьте звук этого приложения на другой выход; пока устройство не подключено, используется системное устройство по умолчанию"))
             }
 
             HStack(spacing: 4) {
@@ -460,13 +491,15 @@ struct AppDetailView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Button(L("Sıfırla", "Reset")) {
+                Button(L("Sıfırla", "Reset", "Сбросить")) {
                     SettingsService.shared.resetAppSetting(app.id)
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .disabled(setting.isDefault)
-                .help(L("Ses düzeyini, sessizi ve çıkışı varsayılana döndür", "Reset volume, mute and output to default"))
+                .help(L("Ses düzeyini, sessizi ve çıkışı varsayılana döndür",
+                        "Reset volume, mute and output to default",
+                        "Сбросить громкость, немой режим и выход к значениям по умолчанию"))
             }
         }
         .padding(.horizontal, 12)
