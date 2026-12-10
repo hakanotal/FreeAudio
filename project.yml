@@ -22,8 +22,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freeaudio.app
-        MARKETING_VERSION: "2.2"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "2.3"
+        CURRENT_PROJECT_VERSION: "6"
         INFOPLIST_KEY_LSUIElement: true
         INFOPLIST_KEY_NSHumanReadableCopyright: "FreeAudio - Ücretsiz ve Açık Kaynak"
         SWIFT_VERSION: "6.0"

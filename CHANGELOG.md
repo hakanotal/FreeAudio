@@ -4,9 +4,9 @@ All notable changes to FreeAudio are documented here.
 
 ---
 
-## v2.3 (2026-12-06)
+## v2.3 (2026-12-10)
 
-- **Russian UI:** the panel is now available in Russian as well as Turkish and English (Settings → Language). On the first launch FreeAudio follows the language set in macOS, so a Russian system starts in Russian; the choice is remembered from then on
+- **Russian UI:** the panel is now available in Russian as well as Turkish and English (Settings → Language). FreeAudio uses the first supported language in your macOS preferences until you choose one in Settings. Your choice is saved across launches.
 
 ## v2.2 (2026-11-08)
 

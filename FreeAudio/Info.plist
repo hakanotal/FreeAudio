@@ -19,6 +19,6 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>FreeAudio, uygulamaların ses düzeyini ayarlamak için sistem sesine erişir. / FreeAudio needs system audio access to control each app's volume.</string>
+	<string>FreeAudio, uygulamaların ses düzeyini ayarlamak için sistem sesine erişir. / FreeAudio needs system audio access to control each app's volume. / FreeAudio обращается к системному звуку, чтобы регулировать громкость приложений.</string>
 </dict>
 </plist>
