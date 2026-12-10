@@ -215,7 +215,9 @@ final class UpdateService: ObservableObject, @unchecked Sendable {
                 // launchd can still start it (after its retry), else the user reopens it.
                 if LaunchService.isManagedLaunch, LaunchService.shared.restartAgent() { return }
                 UpdateService.shared.installState = .failed(
-                    L("Güncelleme kuruldu; FreeAudio'yu yeniden açın", "Update installed; reopen FreeAudio"))
+                    L("Güncelleme kuruldu; FreeAudio'yu yeniden açın",
+                      "Update installed; reopen FreeAudio",
+                      "Обновление установлено; откройте FreeAudio заново"))
             }
         }
     }
@@ -225,13 +227,18 @@ final class UpdateService: ObservableObject, @unchecked Sendable {
 
         var message: String {
             switch self {
-            case .download: return L("İndirilemedi, tekrar deneyin", "Download failed, please try again")
-            case .checksum: return L("İndirilen dosya bozuk, tekrar deneyin", "The download is damaged, please try again")
-            case .unpack: return L("Güncelleme dosyası açılamadı", "Couldn't open the update")
-            case .notTheApp: return L("Güncelleme beklenen sürümü içermiyor", "The update doesn't contain the expected version")
+            case .download: return L("İndirilemedi, tekrar deneyin", "Download failed, please try again", "Не удалось скачать, попробуйте ещё раз")
+            case .checksum: return L("İndirilen dosya bozuk, tekrar deneyin",
+                                     "The download is damaged, please try again",
+                                     "Скачанный файл повреждён, попробуйте ещё раз")
+            case .unpack: return L("Güncelleme dosyası açılamadı", "Couldn't open the update", "Не удалось открыть файл обновления")
+            case .notTheApp: return L("Güncelleme beklenen sürümü içermiyor",
+                                      "The update doesn't contain the expected version",
+                                      "Обновление не содержит ожидаемой версии")
             case .signature: return L("Güncellemenin imzası doğrulanamadı; sürüm sayfasından indirin",
-                                      "The update's signature couldn't be verified; download it from the release page")
-            case .copy: return L("Güncelleme kurulamadı", "Couldn't install the update")
+                                      "The update's signature couldn't be verified; download it from the release page",
+                                      "Не удалось проверить подпись обновления; скачайте его со страницы выпуска")
+            case .copy: return L("Güncelleme kurulamadı", "Couldn't install the update", "Не удалось установить обновление")
             }
         }
     }

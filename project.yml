@@ -18,12 +18,12 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSAudioCaptureUsageDescription: "FreeAudio, uygulamaların ses düzeyini ayarlamak için sistem sesine erişir. / FreeAudio needs system audio access to control each app's volume."
+        NSAudioCaptureUsageDescription: "FreeAudio, uygulamaların ses düzeyini ayarlamak için sistem sesine erişir. / FreeAudio needs system audio access to control each app's volume. / FreeAudio обращается к системному звуку, чтобы регулировать громкость приложений."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freeaudio.app
-        MARKETING_VERSION: "2.2"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "2.3"
+        CURRENT_PROJECT_VERSION: "6"
         INFOPLIST_KEY_LSUIElement: true
         INFOPLIST_KEY_NSHumanReadableCopyright: "FreeAudio - Ücretsiz ve Açık Kaynak"
         SWIFT_VERSION: "6.0"

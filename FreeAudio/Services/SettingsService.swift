@@ -221,12 +221,23 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
 /// UI languages the app can switch between at runtime (Settings → Dil / Language).
 enum AppLanguage: String, CaseIterable, Sendable {
-    case tr, en
+    case tr, en, ru
+
+    /// The first language the user set up in System Settings that the app speaks.
+    /// Used only on the very first launch (no saved choice); Turkish is the fallback.
+    static var systemPreferred: AppLanguage {
+        for identifier in Locale.preferredLanguages {
+            let code = identifier.split(separator: "-").first.map(String.init) ?? identifier
+            if let language = AppLanguage(rawValue: code.lowercased()) { return language }
+        }
+        return .tr
+    }
 }
 
-/// Holds the in-app UI language, persisted under `fa.language` (default: Turkish).
+/// Holds the in-app UI language, persisted under `fa.language`. The first launch follows
+/// the system language (`AppLanguage.systemPreferred`); Turkish is the fallback.
 /// Hand-written `Observable` conformance (no macro needed): any view body that calls
-/// `L(_:_:)` reads `language` and therefore re-renders immediately when it changes.
+/// `L(_:_:_:)` reads `language` and therefore re-renders immediately when it changes.
 final class LanguageStore: Observable, @unchecked Sendable {
     static let shared = LanguageStore()
 
@@ -237,7 +248,7 @@ final class LanguageStore: Observable, @unchecked Sendable {
 
     private init() {
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
-        storedLanguage = AppLanguage(rawValue: saved) ?? .tr
+        storedLanguage = AppLanguage(rawValue: saved) ?? .systemPreferred
     }
 
     var language: AppLanguage {
@@ -254,7 +265,12 @@ final class LanguageStore: Observable, @unchecked Sendable {
     }
 }
 
-/// Returns the UI string for the current in-app language: `L("Ayarlar", "Settings")`.
-func L(_ tr: String, _ en: String) -> String {
-    LanguageStore.shared.language == .en ? en : tr
+/// Returns the UI string for the current in-app language:
+/// `L("Ayarlar", "Settings", "Настройки")`.
+func L(_ tr: String, _ en: String, _ ru: String) -> String {
+    switch LanguageStore.shared.language {
+    case .tr: return tr
+    case .en: return en
+    case .ru: return ru
+    }
 }
