@@ -4,6 +4,15 @@ All notable changes to FreeAudio are documented here.
 
 ---
 
+## Unreleased
+
+Fixes:
+
+- **Native Login Item (`SMAppService.mainApp`)**: migrated Launch at Login away from the legacy `~/Library/LaunchAgents` plist (auto-cleaning existing plists on launch), preventing macOS 27 BTM/LWCR restart loops and eliminating the 6-second manual-launch delay
+- **Audio engine & real-time safety**: prevented a use-after-free crash and leaked taps if `restartAll()` interrupts an in-flight handover; guarded `TapEngine.start()`/`deinit` against partial-failure leaks; added a lock-free seqlock around crossfade ramp atomics; prevented unsigned `UInt64` host-time underflows causing false idle restarts or gate resets; computed crossfade timestamps relative to actual output latency for Bluetooth/AirPods; fixed post-wake rebuilds targeting disconnected devices and triggering 15 s backoff; folded app-routing `.replace` actions into software-volume handovers; tracked `.updateTap` in-flight; fixed `EnginePlan.freeze` after disconnect/default switch; added multichannel non-interleaved buffer routing
+- **Volume keys, HUD & permissions**: moved `VolumeKeyService`'s active event tap to a dedicated thread so main-thread stalls never freeze system media keys; preserved `Option+Volume` and other system modifier shortcuts; stopped wiping valid Accessibility grants on build bumps; fixed Volume Down while muted unmuting software-volume outputs; fixed HUD strobing on key repeat; fixed `AudioSettingsRows` permission indicator and Russian row fit
+- **Other fixes**: guarded `AppDelegate.isAlive` against invalid PID `-1` and `applicationWillTerminate` on non-started duplicate launches; fixed `UpdateService` bundle path after moving the app and added a 15 s relaunch watchdog; cleaned up `DeviceService` pending rate tasks across device removal and `coreaudiod` restart; registered per-channel fallback volume listeners alongside `VirtualMainVolume`
+
 ## v2.3 (2026-12-10)
 
 - **Russian UI:** the panel is now available in Russian as well as Turkish and English (Settings → Language). FreeAudio uses the first supported language in your macOS preferences until you choose one in Settings. Your choice is saved across launches.

@@ -227,7 +227,9 @@ enum AppLanguage: String, CaseIterable, Sendable {
     /// Used only on the very first launch (no saved choice); Turkish is the fallback.
     static var systemPreferred: AppLanguage {
         for identifier in Locale.preferredLanguages {
-            let code = identifier.split(separator: "-").first.map(String.init) ?? identifier
+            let code = Locale(identifier: identifier).language.languageCode?.identifier
+                ?? identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init)
+                ?? identifier
             if let language = AppLanguage(rawValue: code.lowercased()) { return language }
         }
         return .tr

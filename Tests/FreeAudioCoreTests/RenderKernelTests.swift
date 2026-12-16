@@ -299,4 +299,19 @@ struct RenderKernelTests {
         #expect(abs(output.sample(buffer: 0, frame: 100, channel: 0) - 0.8) < 0.0001)
         #expect(state.gain == 0.8)
     }
+
+    @Test func backwardHostTimestampDoesNotTriggerFalseResume() {
+        #expect(!RenderKernel.isResume(previousHost: 2000, nowHost: 1999, frames: 512, ticksPerFrame: 1, minimumGapTicks: 100))
+        #expect(!RenderKernel.isResume(previousHost: 2000, nowHost: 2000, frames: 512, ticksPerFrame: 1, minimumGapTicks: 100))
+    }
+
+    @Test func multichannelRestTapCopiesAcrossNonInterleavedBuffers() {
+        let input = TestBufferList(channels: [4], frames: 16) { _, _, c in Float(c + 1) / 10 }
+        let output = TestBufferList(channels: [1, 1, 1, 1], frames: 16)
+        var state = openState(gain: 0.5)
+        _ = RenderKernel.render(input: input.list, output: output.list, state: &state, target: 0.5)
+        for c in 0..<4 {
+            #expect(abs(output.sample(buffer: c, frame: 3, channel: 0) - Float(c + 1) / 20) < 0.0001)
+        }
+    }
 }

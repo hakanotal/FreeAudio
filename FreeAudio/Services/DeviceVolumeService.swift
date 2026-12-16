@@ -59,11 +59,11 @@ final class DeviceVolumeService: ObservableObject, @unchecked Sendable {
         hasHardwareVolume = audioDevice.hasHardwareVolume
         applyTier()
 
-        // Some drivers only notify per channel; listen to the first address that exists.
+        // Some USB DACs accept a VirtualMainVolume listener without firing it, notifying only on
+        // per-channel addresses; listen to every address the device supports (`read()` deduplicates).
         for address in [CoreAudioAddress.virtualMainVolume, CoreAudioAddress.volumeScalarMain, CoreAudioAddress.volumeScalarLeft] {
             if let listener = PropertyListener(object: audioDevice.objectID, address: address, handler: { [weak self] in self?.read() }) {
                 listeners.append(listener)
-                break
             }
         }
         if let listener = PropertyListener(object: audioDevice.objectID, address: CoreAudioAddress.mute, handler: { [weak self] in self?.read() }) {
@@ -113,17 +113,17 @@ final class DeviceVolumeService: ObservableObject, @unchecked Sendable {
         if muted != isMuted { isMuted = muted }
     }
 
-    func setVolume(_ value: Double) {
+    func setVolume(_ value: Double, unmute: Bool = true) {
         guard let device, let deviceUID else { return }
         let clamped = min(max(value, 0), 1)
         volume = clamped
         if tier == .software {
             SettingsService.shared.updateDeviceSetting(deviceUID, name: deviceName) { setting in
                 setting.softwareVolume = clamped
-                // Moving the slider up unmutes, as the macOS volume control does.
-                if clamped > 0 { setting.softwareMuted = false }
+                // Moving the slider or pressing Volume Up unmutes, as macOS does; Volume Down keeps mute.
+                if unmute, clamped > 0 { setting.softwareMuted = false }
             }
-            if clamped > 0 { isMuted = false }
+            if unmute, clamped > 0 { isMuted = false }
             return
         }
         do {
@@ -133,7 +133,7 @@ final class DeviceVolumeService: ObservableObject, @unchecked Sendable {
             read()
             return
         }
-        if isMuted, clamped > 0 { setMuted(false) }
+        if unmute, isMuted, clamped > 0 { setMuted(false) }
     }
 
     func setMuted(_ muted: Bool) {
@@ -156,7 +156,7 @@ final class DeviceVolumeService: ObservableObject, @unchecked Sendable {
     /// Option+Shift). Volume up unmutes; reaching 0 is left unmuted, like macOS.
     func step(by step: Double) {
         if isMuted, step > 0 { setMuted(false) }
-        setVolume(volume + step)
+        setVolume(volume + step, unmute: step > 0)
     }
 
     /// Use software volume for a device that has a hardware control (when that control doesn't

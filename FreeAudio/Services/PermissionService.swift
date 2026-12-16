@@ -44,7 +44,7 @@ final class PermissionService: ObservableObject, @unchecked Sendable {
     /// macOS asks again. Used for records an earlier build with another signature left behind
     /// (every ad-hoc build): they keep failing ("Failed to match existing code requirement")
     /// even after the user turns FreeAudio on in System Settings.
-    static func resetOwnRecord(_ service: String) {
+    nonisolated static func resetOwnRecord(_ service: String) {
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")

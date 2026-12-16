@@ -36,8 +36,13 @@ mkdir -p "$WORK/src" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 echo "==> Preparing sources"
 cp -R "$ROOT/FreeAudio" "$WORK/src/"
-find "$WORK/src/FreeAudio" -name "*.swift" -exec sed -i '' 's/@State /@_CLTState /g' {} +
+find "$WORK/src/FreeAudio" -name "*.swift" -exec sed -i '' -E 's/^([[:space:]]*)@State /\1@_CLTState /g' {} +
 printf 'import SwiftUI\ntypealias _CLTState = SwiftUI.State\n' > "$WORK/src/FreeAudio/_CLTStateShim.swift"
+
+SWIFT_FILES=()
+while IFS= read -r -d '' f; do
+  SWIFT_FILES+=("$f")
+done < <(cd "$WORK/src" && find FreeAudio -name "*.swift" -print0 | sort -z)
 
 SLICES=()
 for ARCH in $ARCHS; do
@@ -47,7 +52,7 @@ for ARCH in $ARCHS; do
     -swift-version 6 -strict-concurrency=minimal \
     -module-name FreeAudio \
     -module-cache-path "$WORK/module-cache" \
-    $(find FreeAudio -name "*.swift") \
+    "${SWIFT_FILES[@]}" \
     -o "$WORK/FreeAudio-$ARCH")
   SLICES+=("$WORK/FreeAudio-$ARCH")
 done

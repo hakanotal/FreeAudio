@@ -57,7 +57,7 @@ final class AudioManager: ObservableObject, @unchecked Sendable {
         let keys = VolumeKeyService.shared
         keys.handler = { key, isRepeat, modifiers in
             let volume = DeviceVolumeService.shared
-            guard volume.tier == .software, volume.deviceUID != nil else { return false }
+            guard volume.tier == .software, volume.deviceUID != nil else { return }
             // Like macOS: 16 steps, Option+Shift for quarter steps.
             let fine = modifiers.contains(.option) && modifiers.contains(.shift)
             let step = fine ? 1.0 / 64 : 1.0 / 16
@@ -65,20 +65,20 @@ final class AudioManager: ObservableObject, @unchecked Sendable {
             case .volumeUp: volume.step(by: step)
             case .volumeDown: volume.step(by: -step)
             case .mute:
-                if isRepeat { return true }
+                if isRepeat { return }
                 volume.setMuted(!volume.isMuted)
             }
             VolumeHUDService.shared.show(volume: volume.volume, muted: volume.isMuted, deviceName: volume.deviceName)
-            return true
         }
-        // The event tap needs Accessibility, so only start it once a software-volume output is
-        // in use; it keeps running (passing keys through) afterwards. Without the permission it
-        // asks for it (once per build) and starts as soon as it is granted.
+        // Keep the tap thread's intercept flag synced with the active output tier, and only start
+        // the event tap once a software-volume output is in use.
         DeviceVolumeService.shared.$tier
+            .combineLatest(DeviceVolumeService.shared.$deviceUID)
             .receive(on: DispatchQueue.main)
-            .sink { tier in
-                guard tier == .software else { return }
-                keys.startIfNeeded()
+            .sink { tier, uid in
+                let intercept = tier == .software && uid != nil
+                keys.setIntercepting(intercept)
+                if intercept { keys.startIfNeeded() }
             }
             .store(in: &cancellables)
     }

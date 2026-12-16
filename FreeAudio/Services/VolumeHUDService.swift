@@ -21,9 +21,11 @@ final class VolumeHUDService: @unchecked Sendable {
         let panel = self.panel ?? makePanel(with: view)
         hostingView?.rootView = view
         position(panel)
-        if !panel.isVisible || panel.alphaValue < 1 {
+        if !panel.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
+        }
+        if panel.alphaValue < 1 {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
                 panel.animator().alphaValue = 1

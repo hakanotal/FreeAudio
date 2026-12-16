@@ -13,7 +13,9 @@ let engineLog = Logger(subsystem: "com.freeaudio.app", category: "engine")
 /// `AudioDeviceStart` / after `AudioDeviceDestroyIOProcID`).
 struct RealtimeState: ~Copyable {
     let targetGain = Atomic<UInt32>(Float(1).bitPattern)
-    // Host-time scheduled ramp (crossfades). Duration 0 = off.
+    // Host-time scheduled ramp (crossfades), guarded by a lock-free seqlock (`rampSeq`: odd
+    // while writing, even when consistent). Duration 0 = off.
+    let rampSeq = Atomic<UInt64>(0)
     let rampFrom = Atomic<UInt32>(0)
     let rampTo = Atomic<UInt32>(0)
     let rampStart = Atomic<UInt64>(0)
@@ -25,6 +27,9 @@ struct RealtimeState: ~Copyable {
 
     let callbacks = Atomic<UInt64>(0)
     let lastCallbackHost = Atomic<UInt64>(0)
+    /// Last output buffer timestamp (`outputTime.mHostTime`), used to account for device latency
+    /// (e.g. 200-350 ms on Bluetooth) when scheduling host-time crossfades.
+    let lastOutputHost = Atomic<UInt64>(0)
     /// Last callback whose input was above the gate threshold.
     let lastSoundHost = Atomic<UInt64>(0)
     /// First callback after IO (re)started; silence is counted from here until the first sound.
@@ -76,18 +81,27 @@ func freeAudioIOProc(
     rt.pointee.lastCallbackHost.store(nowHost, ordering: .relaxed)
 
     let outputHost = outputTime.pointee.mHostTime
+    rt.pointee.lastOutputHost.store(outputHost, ordering: .relaxed)
     // Target first: `scheduleRamp` publishes it last, so a new target implies its schedule.
     let target = Float(bitPattern: rt.pointee.targetGain.load(ordering: .acquiring))
     var schedule: RampSchedule?
-    let duration = rt.pointee.rampDuration.load(ordering: .acquiring)
-    if duration > 0 {
-        let ramp = RampSchedule(
-            from: Float(bitPattern: rt.pointee.rampFrom.load(ordering: .relaxed)),
-            to: Float(bitPattern: rt.pointee.rampTo.load(ordering: .relaxed)),
-            startHost: rt.pointee.rampStart.load(ordering: .relaxed),
-            durationTicks: duration)
-        // An ended ramp holds `to`, which is also the target: the kernel's steady path takes over.
-        if !ramp.hasEnded(atHost: outputHost) { schedule = ramp }
+    // Seqlock snapshot of the 4 ramp fields: retry once if a writer is mid-update, else skip
+    // the schedule for this buffer rather than reading a torn mix of old and new fields.
+    for _ in 0..<2 {
+        let seq1 = rt.pointee.rampSeq.load(ordering: .acquiring)
+        if seq1 & 1 != 0 { continue }
+        let duration = rt.pointee.rampDuration.load(ordering: .relaxed)
+        let from = Float(bitPattern: rt.pointee.rampFrom.load(ordering: .relaxed))
+        let to = Float(bitPattern: rt.pointee.rampTo.load(ordering: .relaxed))
+        let startHost = rt.pointee.rampStart.load(ordering: .relaxed)
+        let seq2 = rt.pointee.rampSeq.load(ordering: .acquiring)
+        if seq1 == seq2 {
+            if duration > 0 {
+                let ramp = RampSchedule(from: from, to: to, startHost: startHost, durationTicks: duration)
+                if !ramp.hasEnded(atHost: outputHost) { schedule = ramp }
+            }
+            break
+        }
     }
     let result = RenderKernel.render(
         input: input, output: output, state: &rt.pointee.kernel, target: target,
@@ -133,7 +147,10 @@ final class TapEngine: @unchecked Sendable {
     }
 
     deinit {
-        // Only reached after `stop()`: AudioDeviceDestroyIOProcID guarantees no callback is running.
+        // Safety net: ensure no IOProc can ever touch `rt` after deallocation.
+        if procID != nil || aggregate != nil || tap != nil {
+            stop()
+        }
         rt.deinitialize(count: 1)
         rt.deallocate()
     }
@@ -146,19 +163,23 @@ final class TapEngine: @unchecked Sendable {
     // MARK: Gain and stats (any thread)
 
     func setGain(_ gain: Float) {
-        rt.pointee.rampDuration.store(0, ordering: .releasing)
-        rt.pointee.targetGain.store(gain.bitPattern, ordering: .relaxed)
+        let seq = rt.pointee.rampSeq.load(ordering: .relaxed)
+        rt.pointee.rampSeq.store(seq &+ 1, ordering: .releasing)
+        rt.pointee.rampDuration.store(0, ordering: .relaxed)
+        rt.pointee.rampSeq.store(seq &+ 2, ordering: .releasing)
+        rt.pointee.targetGain.store(gain.bitPattern, ordering: .releasing)
     }
 
-    /// Linear ramp in host time, for crossfades between engines. The schedule is published
-    /// before the target: a callback that lands in between keeps the old target instead of
-    /// starting towards the new gain and snapping back to `from`.
+    /// Linear ramp in host time, for crossfades between engines. Protected by a lock-free seqlock
+    /// so the HAL thread never observes a torn combination of old and new ramp parameters.
     func scheduleRamp(from: Float, to: Float, startHost: UInt64, seconds: Double) {
-        rt.pointee.rampDuration.store(0, ordering: .releasing)
+        let seq = rt.pointee.rampSeq.load(ordering: .relaxed)
+        rt.pointee.rampSeq.store(seq &+ 1, ordering: .releasing)
         rt.pointee.rampFrom.store(from.bitPattern, ordering: .relaxed)
         rt.pointee.rampTo.store(to.bitPattern, ordering: .relaxed)
         rt.pointee.rampStart.store(startHost, ordering: .relaxed)
-        rt.pointee.rampDuration.store(max(HostClock.ticks(seconds), 1), ordering: .releasing)
+        rt.pointee.rampDuration.store(max(HostClock.ticks(seconds), 1), ordering: .relaxed)
+        rt.pointee.rampSeq.store(seq &+ 2, ordering: .releasing)
         rt.pointee.targetGain.store(to.bitPattern, ordering: .releasing)
     }
 
@@ -175,6 +196,7 @@ final class TapEngine: @unchecked Sendable {
     struct Stats: Sendable {
         var callbacks: UInt64
         var lastCallbackHost: UInt64
+        var lastOutputHost: UInt64
         var lastSoundHost: UInt64
         var ioResumedHost: UInt64
     }
@@ -182,6 +204,7 @@ final class TapEngine: @unchecked Sendable {
     var stats: Stats {
         Stats(callbacks: rt.pointee.callbacks.load(ordering: .relaxed),
               lastCallbackHost: rt.pointee.lastCallbackHost.load(ordering: .relaxed),
+              lastOutputHost: rt.pointee.lastOutputHost.load(ordering: .relaxed),
               lastSoundHost: rt.pointee.lastSoundHost.load(ordering: .relaxed),
               ioResumedHost: rt.pointee.ioResumedHost.load(ordering: .relaxed))
     }
@@ -189,6 +212,16 @@ final class TapEngine: @unchecked Sendable {
     // MARK: Setup and teardown (HAL queue)
 
     func start() throws {
+        do {
+            try startImpl()
+        } catch {
+            // Never leave partially created taps, aggregate devices, or IOProcs behind on failure.
+            stop()
+            throw error
+        }
+    }
+
+    private func startImpl() throws {
         let system = AudioHardwareSystem.shared
         let description: CATapDescription
         switch spec.kind {
@@ -305,10 +338,8 @@ final class TapEngine: @unchecked Sendable {
         guard let tap, spec.kind == .app else { throw EngineError("no app tap") }
         let description = try tap.description
         description.processes = processObjectIDs
-        if !bundleIDs.isEmpty {
-            description.bundleIDs = bundleIDs
-            description.isProcessRestoreEnabled = true
-        }
+        description.bundleIDs = bundleIDs
+        description.isProcessRestoreEnabled = !bundleIDs.isEmpty
         try tap.setDescription(description)
     }
 

@@ -5,17 +5,23 @@ struct AudioSettingsRows: View {
     @ObservedObject private var settings = SettingsService.shared
     @ObservedObject private var permission = PermissionService.shared
     @ObservedObject private var devices = DeviceService.shared
+    @ObservedObject private var deviceVolume = DeviceVolumeService.shared
     @ObservedObject private var keys = VolumeKeyService.shared
     @State private var showSaved = false
     @State private var keysTrusted = VolumeKeyService.isTrusted
 
-    private var keysReady: Bool { keys.isTapActive || keysTrusted }
+    /// When a software-volume output is currently active, the event tap itself must be running
+    /// (don't let a stale `AXIsProcessTrusted() == true` hide the Open/repair button).
+    private var keysReady: Bool {
+        if deviceVolume.tier == .software { return keys.isTapActive }
+        return keys.isTapActive || keysTrusted
+    }
 
     private var permissionText: (String, Color) {
         switch permission.status {
         case .authorized: return (L("İzin verildi", "Granted", "Разрешено"), .green)
         case .denied: return (L("Reddedildi", "Denied", "Запрещено"), .red)
-        case .notDetermined: return (L("Henüz sorulmadı", "Not asked yet", "Ещё не запрашивалось"), .secondary)
+        case .notDetermined: return (L("Henüz sorulmadı", "Not asked yet", "Не запрашивалось"), .secondary)
         case .unavailable: return (L("Bilinmiyor", "Unknown", "Неизвестно"), .secondary)
         }
     }
@@ -26,12 +32,14 @@ struct AudioSettingsRows: View {
             HStack(spacing: 6) {
                 MenuItemIcon(systemName: "waveform.badge.mic", color: .orange)
                     .accessibilityHidden(true)
-                Text(L("Sistem sesi kaydı", "System audio recording", "Запись системного звука"))
+                Text(L("Sistem sesi kaydı", "System audio recording", "Системный звук"))
                     .font(.body)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(permissionText.0)
                     .font(.caption)
                     .foregroundColor(permissionText.1)
+                    .lineLimit(1)
                 if permission.status == .denied || permission.status == .notDetermined {
                     Button(L("Aç", "Open", "Открыть")) { PermissionService.shared.openSystemSettings() }
                         .buttonStyle(.borderless)

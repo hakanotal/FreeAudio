@@ -31,11 +31,11 @@ final class InputVolumeService: ObservableObject, @unchecked Sendable {
             return
         }
         device = AudioHardwareDevice(id: audioDevice.objectID)
-        // Some drivers only notify per channel; listen to the first address that exists.
+        // Some drivers accept a VirtualMainVolume listener without firing it; register every
+        // supported volume address (`read()` deduplicates repeats).
         for address in [CoreAudioAddress.inputVirtualMainVolume, CoreAudioAddress.inputVolumeScalarMain, CoreAudioAddress.inputVolumeScalarLeft] {
             if let listener = PropertyListener(object: audioDevice.objectID, address: address, handler: { [weak self] in self?.read() }) {
                 listeners.append(listener)
-                break
             }
         }
         if let listener = PropertyListener(object: audioDevice.objectID, address: CoreAudioAddress.inputMute, handler: { [weak self] in self?.read() }) {

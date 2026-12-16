@@ -117,16 +117,17 @@ enum RenderKernel {
     /// `minimumGapTicks` and than three buffers (large buffers must not look like pauses).
     static func isResume(previousHost: UInt64, nowHost: UInt64, frames: Int, ticksPerFrame: Double, minimumGapTicks: UInt64) -> Bool {
         guard previousHost != 0 else { return true }
+        guard nowHost >= previousHost else { return false }
         let bufferGap = Double(max(frames, 0)) * ticksPerFrame * 3
         let threshold = bufferGap.isFinite ? max(minimumGapTicks, UInt64(bufferGap)) : minimumGapTicks
-        return nowHost &- previousHost > threshold
+        return nowHost - previousHost > threshold
     }
 
     // MARK: Routing
 
     /// Where one callback's tap audio goes. Plain pointers and counts (no allocation).
     struct Route {
-        enum Mode { case pair, downmix, copy }
+        enum Mode { case pair, downmix, copy, copyPlanar }
         var mode: Mode
         var src: UnsafeMutablePointer<Float>
         var inChannels: Int
@@ -137,7 +138,7 @@ enum RenderKernel {
         var rightOut: UnsafeMutablePointer<Float>
         var rightStride: Int
         var rightChannel: Int
-        /// `copy`: channels copied one to one.
+        /// `copy` / `copyPlanar`: channels copied one to one.
         var copyChannels: Int
         var frames: Int
 
@@ -155,7 +156,7 @@ enum RenderKernel {
 
         /// Writes one frame at `gain` and returns the input frame's peak.
         @inline(__always)
-        func write(frame: Int, gain: Float, limit: Float) -> Float {
+        func write(frame: Int, gain: Float, limit: Float, output: UnsafeMutableAudioBufferListPointer) -> Float {
             let inBase = frame * inChannels
             switch mode {
             case .pair:
@@ -176,6 +177,34 @@ enum RenderKernel {
                     let v = src[inBase + c]
                     if abs(v) > peak { peak = abs(v) }
                     if c < copyChannels { leftOut[outBase + c] = amplify(v, gain: gain, limit: limit) }
+                }
+                return peak
+            case .copyPlanar:
+                var peak: Float = 0
+                var deviceChannel = 0
+                for b in 0..<output.count {
+                    let channels = Int(output[b].mNumberChannels)
+                    guard let raw = output[b].mData else {
+                        deviceChannel += channels
+                        continue
+                    }
+                    let out = raw.assumingMemoryBound(to: Float.self)
+                    let outBase = frame * channels
+                    for ch in 0..<channels {
+                        let c = deviceChannel + ch
+                        guard c < inChannels else { break }
+                        let v = src[inBase + c]
+                        if abs(v) > peak { peak = abs(v) }
+                        out[outBase + ch] = amplify(v, gain: gain, limit: limit)
+                    }
+                    deviceChannel += channels
+                    if deviceChannel >= inChannels { break }
+                }
+                if deviceChannel < inChannels {
+                    for c in deviceChannel..<inChannels {
+                        let v = abs(src[inBase + c])
+                        if v > peak { peak = v }
+                    }
                 }
                 return peak
             }
@@ -218,9 +247,22 @@ enum RenderKernel {
         if inChannels > 2 {
             let target = output[0]
             guard let data = target.mData else { return nil }
+            let stride = Int(max(target.mNumberChannels, 1))
+            if output.count > 1 && stride < inChannels {
+                // Non-interleaved multichannel output (e.g. [1ch, 1ch, 1ch, 1ch]): span output buffers.
+                var totalOutChannels = 0
+                for b in 0..<output.count where output[b].mData != nil {
+                    frames = min(frames, frameCount(output[b]))
+                    totalOutChannels += Int(output[b].mNumberChannels)
+                }
+                let out = data.assumingMemoryBound(to: Float.self)
+                return Route(mode: .copyPlanar, src: src, inChannels: inChannels,
+                             leftOut: out, leftStride: stride, leftChannel: 0,
+                             rightOut: out, rightStride: stride, rightChannel: 0,
+                             copyChannels: min(inChannels, totalOutChannels), frames: frames)
+            }
             frames = min(frames, frameCount(target))
             let out = data.assumingMemoryBound(to: Float.self)
-            let stride = Int(max(target.mNumberChannels, 1))
             return Route(mode: .copy, src: src, inChannels: inChannels,
                          leftOut: out, leftStride: stride, leftChannel: 0,
                          rightOut: out, rightStride: stride, rightChannel: 0,
@@ -282,7 +324,7 @@ enum RenderKernel {
             } else {
                 let limit = limiterWeight(gain: target)
                 for frame in 0..<route.frames {
-                    let p = route.write(frame: frame, gain: target, limit: limit)
+                    let p = route.write(frame: frame, gain: target, limit: limit, output: output)
                     if p > result.peakIn { result.peakIn = p }
                 }
             }
@@ -311,7 +353,7 @@ enum RenderKernel {
                 if state.gatePosition < state.gateFadeFrames { state.gatePosition += 1 }
             }
             if gain != 0 {
-                let p = route.write(frame: frame, gain: gain, limit: limiterWeight(gain: gain))
+                let p = route.write(frame: frame, gain: gain, limit: limiterWeight(gain: gain), output: output)
                 if framePeak < 0 { framePeak = p }
             } else if framePeak < 0 {
                 framePeak = route.peak(frame: frame)

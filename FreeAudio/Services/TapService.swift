@@ -262,17 +262,47 @@ final class TapService: ObservableObject, @unchecked Sendable {
 
     func reconcile() {
         reconcileQueued = false
-        if inFlight == 0, !pendingRebuild.isEmpty {
-            let keys = pendingRebuild
-            pendingRebuild = []
-            apply(keys.sorted().compactMap { specs[$0] }.map { .replace($0) }, rebuilding: true)
-        }
         let plan = desiredPlan()
         // Remember helper IDs so the pre-armed tap covers them next time the app starts.
         for (key, helpers) in plan.helpersToSave {
             SettingsService.shared.updateAppSetting(key, name: nil) { $0.helpers = helpers }
         }
-        let actions = EngineDiff.actions(current: specs, desired: plan.specs)
+        var actions = EngineDiff.actions(current: specs, desired: plan.specs)
+        var rebuilding = false
+        if inFlight == 0, !pendingRebuild.isEmpty {
+            let keys = pendingRebuild
+            pendingRebuild = []
+            // Only force-rebuild engines that still belong on the same device and kind in the
+            // fresh plan; disconnected or switched devices are handled by `actions` directly
+            // without triggering doomed rebuilds and 15 s failure backoffs.
+            var forcedKeys: Set<String> = []
+            for key in keys.sorted() {
+                guard let desired = plan.specs[key], let current = specs[key],
+                      current.deviceUID == desired.deviceUID, current.kind == desired.kind else { continue }
+                let alreadyRebuilding = actions.contains { action in
+                    switch action {
+                    case .replace(let s) where s.key == key: return true
+                    case .destroy(let k) where k == key: return true
+                    default: return false
+                    }
+                }
+                if !alreadyRebuilding {
+                    forcedKeys.insert(key)
+                }
+            }
+            if !forcedKeys.isEmpty {
+                actions.removeAll { action in
+                    switch action {
+                    case .setGain(let k, _), .updateTap(let k, _, _): return forcedKeys.contains(k)
+                    default: return false
+                    }
+                }
+                for key in forcedKeys.sorted() {
+                    if let desired = plan.specs[key] { actions.append(.replace(desired)) }
+                }
+                rebuilding = true
+            }
+        }
         if !actions.isEmpty {
             engineLog.debug("reconcile: \(actions.count) action(s): \(String(describing: actions), privacy: .private)")
         }
@@ -281,7 +311,7 @@ final class TapService: ObservableObject, @unchecked Sendable {
             apply(actions.filter(\.isGainOnly))
             if actions.contains(where: { !$0.isGainOnly }) || !pendingRebuild.isEmpty { reconcileDeferred = true }
         } else {
-            apply(Self.prioritized(actions))
+            apply(Self.prioritized(actions), rebuilding: rebuilding)
         }
         updateWatchdog()
     }
@@ -323,7 +353,8 @@ final class TapService: ObservableObject, @unchecked Sendable {
             case .create(let spec) where spec.kind == .app && handoverDevices.contains(spec.deviceUID):
                 incoming.append(install(spec, silent: true))
 
-            case .replace(let spec) where spec.kind != .app && handoverDevices.contains(spec.deviceUID):
+            case .replace(let spec) where handoverDevices.contains(spec.deviceUID)
+                || engines[spec.key].map({ handoverDevices.contains($0.spec.deviceUID) }) == true:
                 if let old = engines[spec.key], let oldSpec = specs[spec.key] {
                     outgoing.append(Handoff(engine: old, spec: oldSpec))
                     forwardTo[spec.key] = old
@@ -333,6 +364,7 @@ final class TapService: ObservableObject, @unchecked Sendable {
             case .destroy(let key) where engines[key].map({ handoverDevices.contains($0.spec.deviceUID) }) == true:
                 if let engine = engines.removeValue(forKey: key), let spec = specs.removeValue(forKey: key) {
                     outgoing.append(Handoff(engine: engine, spec: spec))
+                    forwardTo[key] = engine
                 }
 
             case .setGain(let key, let gain):
@@ -347,20 +379,23 @@ final class TapService: ObservableObject, @unchecked Sendable {
                 }
 
             case .create(let spec):
-                launch(install(spec, silent: false), replacing: nil)
+                launch(install(spec, silent: false), replacing: nil, oldSpec: nil)
 
             case .replace(let spec):
                 let old = engines[spec.key]
+                let oldSpec = specs[spec.key]
                 // On the same device both engines play the app for a moment: start silent and cross over.
                 let sameDevice = old?.spec.deviceUID == spec.deviceUID
-                launch(install(spec, silent: sameDevice), replacing: old)
+                launch(install(spec, silent: sameDevice), replacing: old, oldSpec: oldSpec)
 
             case .updateTap(let key, let objects, let bundleIDs):
                 guard let engine = engines[key], var spec = specs[key] else { continue }
                 spec.processObjectIDs = objects
                 spec.bundleIDs = bundleIDs
                 specs[key] = spec
+                let flight = beginFlight()
                 Task { @MainActor in
+                    defer { self.endFlight(flight) }
                     let outcome = await self.hal { try engine.updateTap(processObjectIDs: objects, bundleIDs: bundleIDs) }
                     if case .failed(let message) = outcome, self.engines[key] === engine {
                         engineLog.error("\(key, privacy: .public): in-place tap update failed (\(message, privacy: .public)), rebuilding")
@@ -417,27 +452,46 @@ final class TapService: ObservableObject, @unchecked Sendable {
         updateWatchdog()
     }
 
+    /// Schedules a host-time crossfade start that stays ahead of high-latency output timestamps
+    /// (such as 200-350 ms on Bluetooth/AirPods) and computes how long to wait before retiring old engines.
+    private static func crossfadeWindow(for engines: [TapEngine]) -> (startHost: UInt64, waitMilliseconds: Int) {
+        let now = HostClock.now
+        let maxOutput = engines.map { $0.stats.lastOutputHost }.max() ?? 0
+        let base = max(now, maxOutput)
+        let startHost = base &+ HostClock.ticks(Self.crossfadeLead)
+        let endHost = startHost &+ HostClock.ticks(Self.crossfadeSeconds)
+        let waitSeconds = HostClock.elapsed(since: now, now: endHost) + 0.05
+        let waitMs = max(200, min(Int((waitSeconds * 1000).rounded(.up)), 800))
+        return (startHost, waitMs)
+    }
+
     /// Starts `engine`; once it runs, retires `old` (new before old, so the app is never heard
     /// unprocessed in between). On the same device the new engine starts silent and they cross
     /// over with host-time ramps (spike S3).
-    private func launch(_ engine: TapEngine, replacing old: TapEngine?) {
+    private func launch(_ engine: TapEngine, replacing old: TapEngine?, oldSpec: EngineSpec?) {
         let key = engine.spec.key
         let crossfade = old != nil && crossfading.contains(ObjectIdentifier(engine))
         if crossfade, let old { forwardTo[key] = old }
         let flight = beginFlight()
         Task { @MainActor in
             defer { self.endFlight(flight) }
+            guard self.isLive(engine) else { return }
             let outcome = await self.hal { try engine.start() }
             if let old, self.forwardTo[key] === old { self.forwardTo.removeValue(forKey: key) }
-            guard self.isLive(engine) else { return }  // restartAll took over
+            guard self.isLive(engine) else {
+                // restartAll took over while `start()` ran: immediately stop the orphaned engine so
+                // its IOProc cannot outlive `deinit`.
+                if case .done = outcome { _ = await self.hal { engine.stop() } }
+                return
+            }
             switch outcome {
             case .done:
                 if self.engines[key] === engine { self.failureTimes.removeValue(forKey: key) }
                 if crossfade, let old {
-                    let start = HostClock.now + HostClock.ticks(Self.crossfadeLead)
-                    engine.scheduleRamp(from: 0, to: self.specs[key]?.gain ?? engine.spec.gain, startHost: start, seconds: Self.crossfadeSeconds)
-                    old.scheduleRamp(from: old.currentGain, to: 0, startHost: start, seconds: Self.crossfadeSeconds)
-                    try? await Task.sleep(for: .milliseconds(200))
+                    let window = Self.crossfadeWindow(for: [engine, old])
+                    engine.scheduleRamp(from: 0, to: self.specs[key]?.gain ?? engine.spec.gain, startHost: window.startHost, seconds: Self.crossfadeSeconds)
+                    old.scheduleRamp(from: old.currentGain, to: 0, startHost: window.startHost, seconds: Self.crossfadeSeconds)
+                    try? await Task.sleep(for: .milliseconds(window.waitMilliseconds))
                     self.finishCrossfade(engine)
                     self.retire(old, fade: false)
                 } else if let old {
@@ -446,17 +500,19 @@ final class TapService: ObservableObject, @unchecked Sendable {
                 if let layout = engine.layoutDescription { engineLog.debug("\(key, privacy: .public): \(layout, privacy: .public)") }
             case .failed(let message):
                 engineLog.error("\(key, privacy: .public): engine failed to start: \(message, privacy: .public)")
-                if let old, self.engines[key] === engine, old.spec.deviceUID == engine.spec.deviceUID, self.isLive(old),
-                   HostClock.seconds(HostClock.now &- old.stats.lastCallbackHost) < 0.5 {
-                    // A rebuild failed but the old engine is still playing (wake rebuilds healthy
-                    // engines too): keep it.
-                    var spec = old.spec
-                    spec.gain = self.specs[key]?.gain ?? spec.gain
-                    self.engines[key] = old
-                    self.specs[key] = spec
-                    old.setGain(spec.gain)
-                    self.retire(engine, fade: false)
-                    break
+                if let old, self.engines[key] === engine, old.spec.deviceUID == engine.spec.deviceUID, self.isLive(old) {
+                    let oldStats = old.stats
+                    let oldHealthy = oldStats.callbacks == 0 || HostClock.elapsed(since: oldStats.lastCallbackHost) < 0.5
+                    if oldHealthy {
+                        // A rebuild failed but the old engine is still healthy (playing or idle): keep it.
+                        var spec = oldSpec ?? old.spec
+                        spec.gain = self.specs[key]?.gain ?? spec.gain
+                        self.engines[key] = old
+                        self.specs[key] = spec
+                        old.setGain(spec.gain)
+                        self.retire(engine, fade: false)
+                        break
+                    }
                 }
                 if case .rest = engine.spec.kind {
                     if self.engines[key] === engine {
@@ -490,8 +546,18 @@ final class TapService: ObservableObject, @unchecked Sendable {
             defer { self.endFlight(flight) }
             var failedApps: [TapEngine] = []
             var failedRest: TapEngine?
+            var startedAny: [TapEngine] = []
             for engine in incoming {
-                if case .failed(let message) = await self.hal({ try engine.start() }) {
+                guard self.isLive(engine) else { continue }
+                let outcome = await self.hal { try engine.start() }
+                if !self.isLive(engine) {
+                    if case .done = outcome { _ = await self.hal { engine.stop() } }
+                    continue
+                }
+                switch outcome {
+                case .done:
+                    startedAny.append(engine)
+                case .failed(let message):
                     engineLog.error("\(engine.spec.key, privacy: .public): engine failed to start: \(message, privacy: .public)")
                     if engine.spec.kind == .app { failedApps.append(engine) } else { failedRest = engine }
                 }
@@ -499,9 +565,19 @@ final class TapService: ObservableObject, @unchecked Sendable {
             for handoff in outgoing where self.forwardTo[handoff.spec.key] === handoff.engine {
                 self.forwardTo.removeValue(forKey: handoff.spec.key)
             }
-            guard incoming.allSatisfy(self.isLive) else { return }  // restartAll took over
+            guard incoming.allSatisfy(self.isLive) else {
+                // restartAll interrupted midway: stop any incoming engines that did finish starting.
+                for engine in startedAny where !self.isLive(engine) {
+                    _ = await self.hal { engine.stop() }
+                }
+                return
+            }
 
             if let failedRest {
+                let latestGains = Dictionary(uniqueKeysWithValues: incoming.compactMap { e -> (String, Float)? in
+                    guard let g = self.specs[e.spec.key]?.gain else { return nil }
+                    return (e.spec.key, g)
+                })
                 for engine in incoming {
                     if self.engines[engine.spec.key] === engine {
                         self.engines.removeValue(forKey: engine.spec.key)
@@ -510,8 +586,13 @@ final class TapService: ObservableObject, @unchecked Sendable {
                     self.retire(engine, fade: false)
                 }
                 for handoff in outgoing where self.engines[handoff.spec.key] == nil {
+                    var restoredSpec = handoff.spec
+                    if let g = latestGains[handoff.spec.key] {
+                        restoredSpec.gain = g
+                        handoff.engine.setGain(g)
+                    }
                     self.engines[handoff.spec.key] = handoff.engine
-                    self.specs[handoff.spec.key] = handoff.spec
+                    self.specs[handoff.spec.key] = restoredSpec
                 }
                 self.restFailures[failedRest.spec.deviceUID] = Date()
                 self.scheduleRetry(after: Self.restBackoff)
@@ -531,14 +612,14 @@ final class TapService: ObservableObject, @unchecked Sendable {
             if !failedApps.isEmpty { self.reconcileDeferred = true }
 
             let started = incoming.filter { engine in !failedApps.contains { $0 === engine } }
-            let start = HostClock.now + HostClock.ticks(Self.crossfadeLead)
+            let window = Self.crossfadeWindow(for: started + outgoing.map(\.engine))
             for engine in started {
-                engine.scheduleRamp(from: 0, to: self.specs[engine.spec.key]?.gain ?? engine.spec.gain, startHost: start, seconds: Self.crossfadeSeconds)
+                engine.scheduleRamp(from: 0, to: self.specs[engine.spec.key]?.gain ?? engine.spec.gain, startHost: window.startHost, seconds: Self.crossfadeSeconds)
             }
             for handoff in outgoing {
-                handoff.engine.scheduleRamp(from: handoff.engine.currentGain, to: 0, startHost: start, seconds: Self.crossfadeSeconds)
+                handoff.engine.scheduleRamp(from: handoff.engine.currentGain, to: 0, startHost: window.startHost, seconds: Self.crossfadeSeconds)
             }
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .milliseconds(window.waitMilliseconds))
             started.forEach(self.finishCrossfade)
             outgoing.forEach { self.retire($0.engine, fade: false) }
             for engine in started where engine.spec.kind != .app {
@@ -655,15 +736,17 @@ final class TapService: ObservableObject, @unchecked Sendable {
 
     /// Restarts the IO of engines that have been silent, so the Mac can sleep.
     private func restartIdleEngines() {
-        let now = HostClock.now
-        for (key, engine) in engines {
+        for (key, engine) in engines where !crossfading.contains(ObjectIdentifier(engine)) {
             let stats = engine.stats
             guard stats.callbacks > 0 else { continue }
-            let runningRecently = HostClock.seconds(now &- stats.lastCallbackHost) < 0.5
+            // Read HostClock.now AFTER stats so a concurrent HAL callback update can never make
+            // `now < stats.*` and cause an unsigned underflow.
+            let now = HostClock.now
+            let runningRecently = HostClock.elapsed(since: stats.lastCallbackHost, now: now) < 0.5
             // Right after IO (re)starts an engine often hears nothing for a few hundred ms (an app
             // just starting, a stream moving to another device), and a pre-armed engine may have
             // been idle for hours: count silence from the IO start until the first sound.
-            let silentFor = HostClock.seconds(now &- max(stats.lastSoundHost, stats.ioResumedHost))
+            let silentFor = HostClock.elapsed(since: max(stats.lastSoundHost, stats.ioResumedHost), now: now)
             if runningRecently, silentFor > Self.idleRestartAfter {
                 // Restart at most once per quiet spell (some apps keep a silent stream open, and
                 // their IO would just start again).
@@ -709,7 +792,7 @@ final class TapService: ObservableObject, @unchecked Sendable {
     func handleServiceRestart() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
-            self.restartAll()
+            self.restartAll(fade: false)
         }
     }
 
@@ -732,7 +815,7 @@ final class TapService: ObservableObject, @unchecked Sendable {
 
     /// Tears every engine down and rebuilds from scratch ("Restart audio engine" in Settings,
     /// coreaudiod restart).
-    func restartAll() {
+    func restartAll(fade: Bool = true) {
         generation += 1
         inFlight = 0
         reconcileDeferred = false
@@ -747,11 +830,15 @@ final class TapService: ObservableObject, @unchecked Sendable {
         idleRestarts = [:]
         streamIndexCache = [:]
         ownProcessObjectID = nil
-        old.forEach { retire($0) }
+        old.forEach { retire($0, fade: fade) }
         publishKeys()
         refreshState()
+        let restartGen = generation
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
+            if fade && !old.isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard self.generation == restartGen else { return }
             self.reconcile()
         }
     }

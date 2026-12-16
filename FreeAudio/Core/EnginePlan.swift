@@ -132,7 +132,9 @@ enum EnginePlan {
             SoftwareVolumePlan.applyDeviceGain(&specs, deviceUID: uid, deviceGain: setting.gain)
         }
 
-        for device in input.restBackedOff where input.current[SoftwareVolumePlan.restKey(deviceUID: device)] != nil {
+        for device in input.restBackedOff
+        where device == defaultUID && input.outputUIDs.contains(device)
+            && input.current[SoftwareVolumePlan.restKey(deviceUID: device)] != nil {
             freeze(device, in: &specs, input: input)
         }
         result.specs = specs

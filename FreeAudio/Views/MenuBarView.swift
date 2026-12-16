@@ -311,7 +311,7 @@ struct SettingsView: View {
                     } else {
                         LaunchService.shared.disable()
                     }
-                    settings.launchAtLogin = newValue
+                    settings.launchAtLogin = LaunchService.shared.isEnabled
                 }
             )) {
                 HStack(spacing: 6) {
@@ -330,7 +330,7 @@ struct SettingsView: View {
                     "Запускать FreeAudio автоматически при входе в систему"))
 
             // First-launch hint: suggest enabling launch at login
-            if !settings.launchAtLoginPrompted {
+            if !settings.launchAtLoginPrompted && !settings.launchAtLogin {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle")
                         .foregroundColor(.secondary)

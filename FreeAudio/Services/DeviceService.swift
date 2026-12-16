@@ -114,6 +114,12 @@ final class DeviceService: ObservableObject, @unchecked Sendable {
 
     /// Re-registers every listener (after coreaudiod restarted) and re-reads the devices.
     func restartListeners() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        settleTask?.cancel()
+        settleTask = nil
+        rateTasks.values.forEach { $0.cancel() }
+        rateTasks = [:]
         listeners.forEach { $0.cancel() }
         listeners = []
         rateListeners.values.forEach { $0.cancel() }
@@ -132,6 +138,7 @@ final class DeviceService: ObservableObject, @unchecked Sendable {
             rateListeners.removeValue(forKey: uid)
             rateListenerObjects.removeValue(forKey: uid)
             sampleRates.removeValue(forKey: uid)
+            rateTasks.removeValue(forKey: uid)?.cancel()
         }
         for (uid, objectID) in current where rateListeners[uid] == nil {
             sampleRates[uid] = AudioHardwareDevice(id: objectID).float64(CoreAudioAddress.nominalSampleRate)
@@ -147,7 +154,7 @@ final class DeviceService: ObservableObject, @unchecked Sendable {
         rateTasks[uid]?.cancel()
         rateTasks[uid] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.rateListenerObjects[uid] == objectID else { return }
             guard let rate = AudioHardwareDevice(id: objectID).float64(CoreAudioAddress.nominalSampleRate), rate > 0 else { return }
             let previous = self.sampleRates[uid]
             self.sampleRates[uid] = rate

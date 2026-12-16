@@ -7,7 +7,7 @@ private let keyLog = Logger(subsystem: "com.freeaudio.app", category: "keys")
 // MARK: - C Event Tap Callback
 
 /// Global C callback for the CGEventTap. `userInfo` carries an Unmanaged<VolumeKeyService>.
-/// The tap is registered on the main run loop, so this callback always fires on the main thread.
+/// Runs on the tap's own dedicated thread so a busy main thread never stalls media keys system-wide.
 private func volumeKeyEventCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
@@ -21,9 +21,10 @@ private func volumeKeyEventCallback(
 
 // MARK: - VolumeKeyService
 
-/// Intercepts the macOS volume keys. A key is consumed only when `handler` returns true for it
-/// (FreeAudio drives the volume itself, e.g. on an output without hardware volume); everything
-/// else passes through so macOS keeps its native behaviour. Not started until a handler exists.
+/// Intercepts the macOS volume keys on a dedicated thread. Keys are consumed only while
+/// `setIntercepting(true)` is active (the default output uses software volume) and no system
+/// modifier shortcut (Option without Shift, Command, Control) is held; everything else passes
+/// through so macOS keeps its native behaviour.
 @MainActor
 final class VolumeKeyService: ObservableObject, @unchecked Sendable {
     static let shared = VolumeKeyService()
@@ -33,14 +34,14 @@ final class VolumeKeyService: ObservableObject, @unchecked Sendable {
         case volumeUp, volumeDown, mute
     }
 
-    /// Decides whether FreeAudio handles a key-down. Return true to consume the event.
-    var handler: ((Key, _ isRepeat: Bool, _ modifiers: NSEvent.ModifierFlags) -> Bool)?
+    /// Runs on the main actor when a volume key-down is intercepted.
+    var handler: ((Key, _ isRepeat: Bool, _ modifiers: NSEvent.ModifierFlags) -> Void)?
 
     /// True while the event tap runs. False before it is needed, and while macOS hasn't granted
     /// the permission it needs (Accessibility; Device Control and Data Access on macOS 27).
     @Published private(set) var isTapActive = false
 
-    var isRunning: Bool { eventTap != nil }
+    var isRunning: Bool { tapThread != nil }
 
     /// Accessibility permission, which the event tap needs.
     static var isTrusted: Bool { AXIsProcessTrusted() }
@@ -58,17 +59,25 @@ final class VolumeKeyService: ObservableObject, @unchecked Sendable {
         start()
     }
 
-    // MARK: - Private State
+    /// Controls whether the tap thread consumes volume keys (true while software volume is active).
+    func setIntercepting(_ active: Bool) {
+        tapLock.withLock { shouldIntercept = active }
+    }
 
-    private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    /// Retained Unmanaged reference passed into the C callback. Released in stop().
-    private var selfRetained: Unmanaged<VolumeKeyService>?
+    // MARK: - State shared with the tap thread (guarded by `tapLock`)
+
+    private nonisolated let tapLock = NSLock()
+    private nonisolated(unsafe) var shouldIntercept = false
+    private nonisolated(unsafe) var tapPort: CFMachPort?
+    private nonisolated(unsafe) var tapRunLoop: CFRunLoop?
+
+    // MARK: - Main-actor state
+
+    private var tapThread: Thread?
     private var accessibilityObserver: NSObjectProtocol?
     private var retryTimer: Timer?
 
     // MARK: - NX Media Key Constants
-    // `nonisolated` so the nonisolated callback method can read them (immutable Sendable values).
 
     /// CGEventType raw value for NSSystemDefined / NX_SYSDEFINED events (media keys).
     private nonisolated static let cgEventTypeSystemDefinedRaw: UInt32 = 14
@@ -81,115 +90,132 @@ final class VolumeKeyService: ObservableObject, @unchecked Sendable {
 
     // MARK: - Start / Stop
 
-    /// Installs the event tap. Requires Accessibility permission; without it, retries when the
-    /// permission changes (and every 10 s as a fallback) instead of giving up.
+    /// Installs the event tap on its own thread. Requires Accessibility permission; without it,
+    /// retries when the permission changes (and every 10 s as a fallback) instead of giving up.
     /// Safe to call multiple times — a running tap will not be re-created.
     func start() {
-        guard eventTap == nil else { return }
+        start(promptIfNeeded: true)
+    }
 
-        // Try creating the tap directly — AXIsProcessTrusted can be unreliable
-        // with ad-hoc signed builds (TCC entry invalidates after each rebuild).
+    private func start(promptIfNeeded: Bool) {
+        guard tapThread == nil else { return }
+
         let retained = Unmanaged.passRetained(self)
-        selfRetained = retained
-
         let systemDefinedMask = CGEventMask(1 << Self.cgEventTypeSystemDefinedRaw)
 
-        let tap = CGEvent.tapCreate(
+        guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: systemDefinedMask,
             callback: volumeKeyEventCallback,
             userInfo: retained.toOpaque()
-        )
-
-        guard let tap else {
+        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             retained.release()
-            selfRetained = nil
             if accessibilityObserver == nil {
                 keyLog.notice("Event tap creation failed: no Accessibility / Device Control permission")
             }
             waitForAccessibility()
-            requestPermissionsOncePerBuild()
+            if promptIfNeeded {
+                requestPermissionsOncePerBuild()
+            }
             return
         }
 
         stopWaitingForAccessibility()
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        tapLock.withLock { tapPort = tap }
 
-        self.eventTap = tap
-        self.runLoopSource = source
+        // The tap thread owns `retained` and releases it only after `CFRunLoopRun()` exits
+        // and the mach port is invalidated, preventing any use-after-free in the C callback.
+        let box = TapThreadContext(tap: tap, source: source, retained: retained)
+        let thread = Thread { [weak self] in
+            defer {
+                CFMachPortInvalidate(box.tap)
+                box.retained.release()
+            }
+            guard let self, let runLoop = CFRunLoopGetCurrent() else { return }
+            let shouldRun = self.tapLock.withLock { () -> Bool in
+                guard self.tapPort === box.tap else { return false }
+                self.tapRunLoop = runLoop
+                return true
+            }
+            guard shouldRun else { return }
+            CFRunLoopAddSource(runLoop, box.source, .commonModes)
+            CGEvent.tapEnable(tap: box.tap, enable: true)
+            CFRunLoopRun()
+            CFRunLoopRemoveSource(runLoop, box.source, .commonModes)
+            self.tapLock.withLock {
+                if self.tapRunLoop === runLoop { self.tapRunLoop = nil }
+            }
+        }
+        thread.name = "com.freeaudio.volume-keys"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        tapThread = thread
         isTapActive = true
 
         keyLog.notice("Event tap installed")
     }
 
-    /// Removes the event tap and releases the retained self reference.
+    /// Removes the event tap; the tap thread releases its retained reference once it exits.
     func stop() {
         stopWaitingForAccessibility()
-        if let tap = eventTap {
+        let (tap, runLoop) = tapLock.withLock { () -> (CFMachPort?, CFRunLoop?) in
+            defer { tapPort = nil; tapRunLoop = nil }
+            return (tapPort, tapRunLoop)
+        }
+        if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            if let source = runLoopSource {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            }
             CFMachPortInvalidate(tap)
         }
-        eventTap = nil
-        runLoopSource = nil
+        if let runLoop { CFRunLoopStop(runLoop) }
+        tapThread = nil
         isTapActive = false
-
-        selfRetained?.release()
-        selfRetained = nil
     }
 
     // MARK: - Accessibility
 
     /// The "Open" button next to the permission hint: asks macOS for the permission and opens
-    /// the System Settings page. The tap starts as soon as it is granted.
-    ///
-    /// Records left by an earlier build with another signature (every ad-hoc build, i.e. all
-    /// versions before 2.2) make macOS deny the tap without asking, and turning FreeAudio on in
-    /// the list doesn't repair them. So when the tap still can't start, FreeAudio's own records
-    /// are cleared first, and macOS asks again.
+    /// the System Settings page. Only resets stale TCC records when `AXIsProcessTrusted()` is
+    /// already true while `CGEvent.tapCreate` still fails (stale signature mismatch).
     func openPermissionSettings() {
-        start()
-        guard eventTap == nil else { return }
-        requestPermissions()
+        start(promptIfNeeded: false)
+        guard tapThread == nil else { return }
+        requestPermissions(resetStaleRecords: AXIsProcessTrusted())
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
-        start()
     }
 
     private static let permissionRequestBuildKey = "fa.volumeKeys.permissionRequestBuild"
 
     /// The first time a build can't start the tap, ask right away instead of waiting for the
-    /// Settings button: without its own request macOS only denies the tap silently (an
-    /// undecided or outdated record never shows a prompt by itself). Once per build, so a user
-    /// who declined isn't asked at every launch.
+    /// Settings button. Only resets TCC records when `AXIsProcessTrusted()` is already true yet
+    /// the tap failed (stale code requirement), so transient failures after wake or login never
+    /// wipe a valid Accessibility grant.
     private func requestPermissionsOncePerBuild() {
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         guard UserDefaults.standard.string(forKey: Self.permissionRequestBuildKey) != build else { return }
         UserDefaults.standard.set(build, forKey: Self.permissionRequestBuildKey)
-        requestPermissions()
+        requestPermissions(resetStaleRecords: AXIsProcessTrusted())
     }
 
-    /// Clears FreeAudio's own permission records and asks again. The active event tap rests on
-    /// the Accessibility grant (Device Control and Data Access on macOS 27); macOS derives the
-    /// PostEvent and ListenEvent checks from it ("service policy") and won't prompt for those
-    /// directly. Records an earlier build with another signature left behind keep failing even
-    /// after the user flips the switch, so they are removed, and the Accessibility request shows
-    /// the system prompt with its "Open System Settings" button and a fresh entry in the list.
-    private func requestPermissions() {
-        for service in ["Accessibility", "PostEvent", "ListenEvent"] {
-            PermissionService.resetOwnRecord(service)
+    private func requestPermissions(resetStaleRecords: Bool) {
+        if resetStaleRecords {
+            Task.detached(priority: .userInitiated) {
+                for service in ["Accessibility", "PostEvent", "ListenEvent"] {
+                    PermissionService.resetOwnRecord(service)
+                }
+                keyLog.notice("Cleared stale FreeAudio key permission records; asking for Accessibility")
+                await MainActor.run {
+                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                    _ = CGRequestListenEventAccess()
+                }
+            }
+        } else {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            _ = CGRequestListenEventAccess()
         }
-        keyLog.notice("Cleared FreeAudio's key permission records; asking for Accessibility")
-        // The literal key: the kAXTrustedCheckOptionPrompt global isn't concurrency-safe in Swift 6.
-        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        _ = CGRequestListenEventAccess()
     }
 
     private func waitForAccessibility() {
@@ -229,30 +255,32 @@ final class VolumeKeyService: ObservableObject, @unchecked Sendable {
         retryTimer = nil
     }
 
-    // MARK: - Event Handling
-    // Called from the C callback which runs on the main run loop thread.
+    // MARK: - Event Handling (tap thread)
 
     /// Returns the event to pass it through, nil to consume it.
     nonisolated func handleEventFromCallback(
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
-        // Re-enable the tap if the system disabled it (e.g. after a timeout).
-        if type.rawValue == CGEventType.tapDisabledByTimeout.rawValue ||
-           type.rawValue == CGEventType.tapDisabledByUserInput.rawValue {
-            DispatchQueue.main.async {
-                if let tap = self.eventTap {
-                    CGEvent.tapEnable(tap: tap, enable: true)
-                }
+        let passThrough = Unmanaged.passUnretained(event)
+
+        // Re-enable the tap if macOS disabled it due to a timeout; leave explicit user/Secure Input
+        // disables alone.
+        if type == .tapDisabledByTimeout {
+            if let tap = tapLock.withLock({ tapPort }) {
+                CGEvent.tapEnable(tap: tap, enable: true)
             }
-            return Unmanaged.passUnretained(event)
+            return passThrough
+        }
+        if type == .tapDisabledByUserInput {
+            return passThrough
         }
 
         guard type.rawValue == Self.cgEventTypeSystemDefinedRaw,
               let nsEvent = NSEvent(cgEvent: event),
               nsEvent.subtype.rawValue == Self.nxSubtypeAuxControlButtons
         else {
-            return Unmanaged.passUnretained(event)
+            return passThrough
         }
 
         let data1 = nsEvent.data1
@@ -265,14 +293,38 @@ final class VolumeKeyService: ObservableObject, @unchecked Sendable {
         case Self.nxKeytypeSoundUp: key = .volumeUp
         case Self.nxKeytypeSoundDown: key = .volumeDown
         case Self.nxKeytypeMute: key = .mute
-        default: return Unmanaged.passUnretained(event)
+        default: return passThrough
         }
 
-        // Key-ups always pass through; only key-downs FreeAudio handles are consumed.
-        guard isKeyDown else { return Unmanaged.passUnretained(event) }
+        // Key-ups always pass through.
+        guard isKeyDown else { return passThrough }
 
-        let modifiers = nsEvent.modifierFlags
-        let consumed = MainActor.assumeIsolated { handler?(key, isRepeat, modifiers) ?? false }
-        return consumed ? nil : Unmanaged.passUnretained(event)
+        guard tapLock.withLock({ shouldIntercept }) else { return passThrough }
+
+        // Pass through system shortcuts: Command/Control, or Option without Shift (Option+Volume
+        // opens System Settings → Sound; Option+Shift+Volume is quarter-step volume).
+        let modifiers = nsEvent.modifierFlags.intersection([.option, .shift, .command, .control])
+        if modifiers.contains(.command) || modifiers.contains(.control)
+            || (modifiers.contains(.option) && !modifiers.contains(.shift)) {
+            return passThrough
+        }
+
+        Task { @MainActor in
+            VolumeKeyService.shared.handler?(key, isRepeat, modifiers)
+        }
+        return nil
+    }
+}
+
+/// Hands the tap, its run-loop source, and the callback's retained self reference to the tap thread.
+private final class TapThreadContext: @unchecked Sendable {
+    let tap: CFMachPort
+    let source: CFRunLoopSource
+    let retained: Unmanaged<VolumeKeyService>
+
+    init(tap: CFMachPort, source: CFRunLoopSource, retained: Unmanaged<VolumeKeyService>) {
+        self.tap = tap
+        self.source = source
+        self.retained = retained
     }
 }

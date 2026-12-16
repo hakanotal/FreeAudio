@@ -310,7 +310,7 @@ struct AppVolumeRow: View, Equatable {
         }
         .onAppear { localLevel = setting.level }
         .onChange(of: setting.level) { _, newValue in
-            if !isDragging, abs(newValue - localLevel) >= 0.5 { localLevel = newValue }
+            if !isDragging, abs(newValue - localLevel) >= 0.05 { localLevel = newValue }
         }
         .contextMenu {
             Button {

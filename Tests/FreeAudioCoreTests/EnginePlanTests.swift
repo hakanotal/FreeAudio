@@ -186,4 +186,31 @@ struct EnginePlanTests {
         #expect(!DeviceSetting().usesSoftwareVolume(hasHardwareVolume: true))
         #expect(DeviceSetting(forceSoftware: true).usesSoftwareVolume(hasHardwareVolume: true))
     }
+
+    @Test func backedOffRestDeviceDoesNotFreezeAfterDisconnectOrDefaultSwitch() {
+        let zenRunning = EngineSpec(key: "zen", deviceUID: "dell", processObjectIDs: [10], bundleIDs: ["zen"], gain: 0.1)
+        let rest = SoftwareVolumePlan.restSpec(deviceUID: "dell", stream: 0, deviceGain: 0.25, appSpecs: [zenRunning],
+                                               ownProcessObjectIDs: [5], ownBundleID: "com.freeaudio.app")
+
+        // User switched default output away from Dell to speakers while Dell was in restBackoff:
+        // Dell's dead rest engine must be torn down and zen must move to speakers.
+        var switched = Self.input(apps: [Self.app("zen", devices: ["speakers"])],
+                                  settings: ["zen": AppSetting(level: 50)],
+                                  current: ["zen": zenRunning, rest.key: rest])
+        switched.restBackedOff = ["dell"]
+        let switchedResult = EnginePlan.desired(switched)
+        #expect(switchedResult.specs[rest.key] == nil)
+        #expect(switchedResult.specs["zen"]?.deviceUID == "speakers")
+
+        // Dell was unplugged while still named default (missing from outputUIDs): must not freeze.
+        var unplugged = Self.dellInput(apps: [Self.app("zen", devices: ["speakers"])],
+                                       settings: ["zen": AppSetting(level: 50)],
+                                       current: ["zen": zenRunning, rest.key: rest])
+        unplugged.outputUIDs = ["speakers"]
+        unplugged.defaultUID = "speakers"
+        unplugged.restBackedOff = ["dell"]
+        let unpluggedResult = EnginePlan.desired(unplugged)
+        #expect(unpluggedResult.specs[rest.key] == nil)
+        #expect(unpluggedResult.specs["zen"]?.deviceUID == "speakers")
+    }
 }

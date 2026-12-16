@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard audioStarted else { return }
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         VolumeKeyService.shared.stop()
         SettingsService.shared.flushPendingSaves()
@@ -66,27 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Startup
 
     private func startServices() {
-        // A copy started by the updater keeps running: handing it over to the agent now would
-        // have launchd start the newly written app, which macOS refuses the first time (Launch
-        // Constraint Violation). The agent starts the new version from the next login.
-        if UpdateService.isRelaunchAfterUpdate {
-            SettingsService.shared.launchAtLogin = LaunchService.shared.isEnabled
-            startAudio()
-            return
-        }
-        // Migrate the old login item / hand a manual launch over to the launchd agent.
-        let handedOver = LaunchService.shared.prepareAtLaunch()
+        LaunchService.shared.prepareAtLaunch()
         SettingsService.shared.launchAtLogin = LaunchService.shared.isEnabled
-
-        if handedOver {
-            // The agent's instance replaces this one in a moment. Starting audio here would have
-            // two processes tap the same apps; only fall back if the hand-over didn't happen.
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(6))
-                self.startAudio()
-            }
-            return
-        }
         startAudio()
     }
 
@@ -100,8 +82,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.audioManager.handleWake()
-                // The app may have been moved while it ran; keep launch at login pointing at it.
-                LaunchService.shared.repairAgentPathIfNeeded()
             }
         })
 
@@ -120,7 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Asks the kernel, not `NSRunningApplication.isTerminated`: that flag lagged seconds behind
     /// the exit while this loop polled it, so a copy that quit in 0.3 s still cost the full wait.
+    /// Guards against invalid PIDs (-1 would signal all user processes in POSIX `kill`).
     private static func isAlive(_ app: NSRunningApplication) -> Bool {
-        kill(app.processIdentifier, 0) == 0 || errno == EPERM
+        let pid = app.processIdentifier
+        guard pid > 0 else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
     }
 }

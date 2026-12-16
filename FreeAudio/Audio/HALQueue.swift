@@ -12,6 +12,10 @@ enum HostClock {
     static var now: UInt64 { mach_absolute_time() }
     static func ticks(_ seconds: Double) -> UInt64 { UInt64(max(seconds, 0) * ticksPerSecond) }
     static func seconds(_ ticks: UInt64) -> Double { Double(ticks) / ticksPerSecond }
+    /// Elapsed seconds between two host timestamps, clamped to 0 so out-of-order reads never underflow.
+    static func elapsed(since start: UInt64, now: UInt64 = HostClock.now) -> Double {
+        now > start ? seconds(now - start) : 0
+    }
 }
 
 /// One serial queue for all HAL setup and teardown (tap, aggregate, IOProc), so a teardown
