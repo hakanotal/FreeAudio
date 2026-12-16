@@ -4,7 +4,7 @@ All notable changes to FreeAudio are documented here.
 
 ---
 
-## Unreleased
+## v2.4 (2026-12-16)
 
 Fixes:
 
